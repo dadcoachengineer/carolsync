@@ -2,6 +2,11 @@
 
 Live lip-sync for xLights singing faces, driven by an internet radio stream.
 
+![Two singing trees: each green-outlined tree has blue pixel eyes and a white pixel mouth that changes shape with the song](docs/media/singing-trees.gif)
+
+*Two singing trees on the author's display. Their mouths follow the vocal of the radio stream
+(8 s loop, no sound).*
+
 Sequenced shows get hand-tuned singing faces in xLights. Radio interstitials, the music
 between your sequences, usually get nothing. CarolSync listens to the stream your show plays,
 separates the vocal in real time on a GPU, and drives your singing props through FPP pixel
