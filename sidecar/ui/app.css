@@ -192,3 +192,6 @@ h2 .tip { margin-left: .3rem; vertical-align: 1px; }
 .conn-dialog .nav { justify-content: flex-end; margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--line); }
 .conn-dialog button[hidden], .conn-dialog .pick[hidden] { display: none; }
 .result .warn { color: var(--warn); }
+.accents { margin-top: 1rem; }
+.accents input[type=color] { width: 2.4rem; height: 1.8rem; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); cursor: pointer; }
+.accents[hidden] { display: none; }

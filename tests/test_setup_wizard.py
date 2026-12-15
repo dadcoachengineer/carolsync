@@ -252,6 +252,28 @@ def test_build_lists_problems_in_plain_words(over, words):
     assert e.value.status == 422 and any(words in p for p in e.value.problems), e.value.problems
 
 
+def test_read_layout_lists_each_props_accents():
+    props, maps = sw.read_layout(layout_xml())
+    demo = next(p for p in props if p["name"] == DEMO)
+    assert demo["accents"] == sorted(maps[DEMO].get("accents") or {}) and demo["accents"]
+
+
+def test_build_writes_accent_colors_so_a_bow_is_not_dark():
+    import yaml
+    accent = sw.read_layout(layout_xml())[1][DEMO]["accents"]
+    name = sorted(accent)[0]
+    cfg = yaml.safe_load(built(answers(accents={name: "#FF8800", "NotInTheLayout": "#000000"}))[0])
+    assert cfg["faces"]["colors"] == {"accents": {name: [255, 136, 0]}}
+
+
+@pytest.mark.parametrize("value", ["red", "#ff880", "#gg0000", 255, None])
+def test_build_refuses_a_color_it_cannot_read(value):
+    name = sorted(sw.read_layout(layout_xml())[1][DEMO]["accents"])[0]
+    with pytest.raises(sw.SetupError) as e:
+        built(answers(accents={name: value}))
+    assert any("choose its color again" in p for p in e.value.problems)
+
+
 # ---- finish ----
 
 def wizard(tmp_path, env=ENV):
@@ -272,6 +294,15 @@ def test_finish_writes_a_config_that_starts(tmp_path):
     assert stat.S_IMODE(os.stat(tmp_path / "token").st_mode) == 0o600
     assert stat.S_IMODE(os.stat(tmp_path / "config.yaml").st_mode) == 0o644    # no secrets in it
     assert sorted(os.listdir(tmp_path)) == ["config.yaml", "face_maps.json", "token"]   # no scratch left
+
+
+def test_finish_with_accent_colors_starts_without_accent_warnings(tmp_path):
+    w = wizard(tmp_path)
+    name = sorted(w.maps[DEMO]["accents"])[0]
+    w.finish(answers(accents={name: "#c00000"}))
+    loaded = cfgmod.load(str(tmp_path / "config.yaml"), maps_path=str(tmp_path / "face_maps.json"), env=ENV)
+    assert tuple(loaded.cfg["faces"]["colors"]["accents"][name]) == (192, 0, 0)
+    assert not [m for m in loaded.warnings if "accent" in m], loaded.warnings
 
 
 def test_finish_keeps_an_env_token(tmp_path):

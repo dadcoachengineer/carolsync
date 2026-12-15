@@ -47,6 +47,7 @@ HOST_RE = re.compile(r"^(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Z
 MAX_LAYOUT_BYTES = 8 * 1024 * 1024
 MAX_PROPS = 64
 VOICES = ("low", "high", "any")
+HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 class SetupError(Exception):
@@ -210,8 +211,9 @@ def find_fpp(get=_get_json, subnets=None, names=("fpp.local", "fpp"), timeout=0.
 
 def read_layout(xml_text, fpp_models=()):
     """every model with a face in an xLights layout: [{"name", "usable", "reason", "nodes", "grid",
-    "px", "overlay"}]. grid is the node layout, px a resting face as RGB bytes (base64) to draw on it,
-    and overlay the FPP overlay model it matches by name ({"name", "start", "count", "fits"}) or None."""
+    "px", "overlay", "accents"}]. grid is the node layout, px a resting face as RGB bytes (base64) to
+    draw on it, overlay the FPP overlay model it matches by name ({"name", "start", "count", "fits"})
+    or None, and accents the names of its parts that aren't the face (a bow, a hat), which need a color."""
     if not isinstance(xml_text, str) or not xml_text.strip():
         raise SetupError("Choose your xLights layout file (xlights_rgbeffects.xml).")
     try:
@@ -235,7 +237,7 @@ def read_layout(xml_text, fpp_models=()):
     out = []
     for p in props:
         entry = {"name": p["name"], "usable": p["usable"], "reason": p["reason"], "nodes": p["nodes"],
-                 "grid": None, "px": None, "overlay": None}
+                 "grid": None, "px": None, "overlay": None, "accents": []}
         if p["usable"]:
             m = p["map"]
             g = m["geom"]
@@ -243,6 +245,7 @@ def read_layout(xml_text, fpp_models=()):
             rig = FaceRig(p["name"], m)
             entry["px"] = base64.b64encode(rig.render("rest", 1.0, eyes_closed=False)[:rig.nodes * 3]).decode()
             entry["overlay"] = match_overlay(p["name"], p["nodes"], fpp_models)
+            entry["accents"] = sorted(m.get("accents") or {})
         out.append(entry)
     return out, {p["name"]: p["map"] for p in props if p["usable"]}
 
@@ -273,8 +276,9 @@ def gpu_available():
 
 def build(draft, maps, fpp, gpu, maps_path):
     """(config text, face maps) from the wizard's answers. draft: {"stream", "playlist", "props":
-    [{"name", "overlay", "voice"}]}; maps: read_layout's face maps; fpp: fpp_info; maps_path: where
-    face_maps.json will be. SetupError with the problems when something doesn't add up."""
+    [{"name", "overlay", "voice"}], "accents": {name: "#rrggbb"}}; maps: read_layout's face maps; fpp:
+    fpp_info; maps_path: where face_maps.json will be. SetupError with the problems when something
+    doesn't add up. An accent with no color stays dark, as config.yaml would have it."""
     if not isinstance(draft, dict):
         raise SetupError("Nothing to save.")
     problems = []
@@ -316,11 +320,23 @@ def build(draft, maps, fpp, gpu, maps_path):
     playlist = draft.get("playlist")
     if playlist not in fpp["playlists"]:
         problems.append("Pick the FPP playlist that plays the radio.")
+    colors, raw = {}, draft.get("accents")
+    used_accents = {a for m in out_maps.values() for a in (m.get("accents") or {})}
+    for name, value in (raw.items() if isinstance(raw, dict) else []):
+        if name not in used_accents:
+            continue                                   # a prop that was unticked after choosing it
+        if not (isinstance(value, str) and HEX_RE.match(value)):
+            problems.append(f"{name}: choose its color again.")
+            continue
+        colors[name] = [int(value[i:i + 2], 16) for i in (1, 3, 5)]
     if problems:
         raise SetupError("Some answers need another look.", status=422, problems=problems)
+    faces = {"maps": maps_path}
+    if colors:
+        faces["colors"] = {"accents": dict(sorted(colors.items()))}
     cfg = {
         "upstream": {"url": draft["stream"].strip()},
-        "faces": {"maps": maps_path},
+        "faces": faces,
         "fpp": {"host": fpp["host"], "overlays": overlays},
         "gate": {"enabled": True, "playlists": [playlist]},
         "sync": {"face_offset_ms": 2000},

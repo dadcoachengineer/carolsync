@@ -85,6 +85,13 @@
       <input id="layout" type="file" accept=".xml,text/xml">
       <p id="layout-result" class="small"></p>
       <div id="props" class="props"></div>
+      <div id="accents" class="accents" hidden>
+        <p class="field">Accent colors
+          <span class="tip" tabindex="0" role="note" aria-label="Help: accent colors"
+                data-tip="Parts of a prop that aren't its face, such as a bow or a hat, from its submodels in xLights. They light in one color while the face sings; without a color they stay dark.">?</span>
+        </p>
+        <div id="accent-list" class="voices"></div>
+      </div>
       <div class="row nav">
         <button type="button" data-go="fpp">Back</button>
         <button type="button" class="primary" id="props-next" data-go="voices" disabled>Next</button>

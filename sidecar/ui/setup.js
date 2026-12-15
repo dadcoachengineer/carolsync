@@ -5,7 +5,8 @@ const $ = (id) => document.getElementById(id);
 const PREVIEW_PX = 120;
 const VOICE_LABELS = { any: "Every part", low: "Low part (male lead)", high: "High part (female lead)" };
 
-const draft = { stream: "", fpp: null, props: [], playlist: "" };
+const draft = { stream: "", fpp: null, props: [], playlist: "", accents: {} };
+const ACCENT_DEFAULT = "#ff0000";                    // most vendor accents (bows, hats) are red; change it here
 
 function el(tag, text, cls) {
   const e = document.createElement(tag);
@@ -163,9 +164,13 @@ $("layout").addEventListener("change", async () => {
     const r = await api("/api/setup/layout", { xml: await file.text() });
     layoutProps = r.props;
     const usable = layoutProps.filter((p) => p.usable).length;
-    say(out, `${usable} of ${layoutProps.length} prop${layoutProps.length === 1 ? "" : "s"} with faces can sing.`, usable ? "ok" : "warn");
     draft.props = layoutProps.filter((p) => p.usable && p.overlay && p.overlay.fits)
       .map((p) => ({ name: p.name, overlay: p.overlay.name, voice: "any" }));
+    let text = `${usable} of ${layoutProps.length} prop${layoutProps.length === 1 ? "" : "s"} with faces can sing.`;
+    if (usable && !draft.props.length) {
+      text += " None has an FPP overlay model with the same name, so none is ticked yet: tick each prop that sings, then pick its FPP model.";
+    }
+    say(out, text, usable ? (draft.props.length ? "ok" : "warn") : "warn");
     renderProps();
   } catch (e) {
     say(out, e.message, "err");
@@ -247,7 +252,10 @@ function renderProps() {
         l.htmlFor = sel.id;
         cap.append(l, sel);
       }
-      if (!p.overlay) cap.append(el("span", "No FPP model with this name. Pick one, or add it in FPP (Input/Output Setup > Pixel Overlay Models).", "warn small"));
+      if (!p.overlay) {
+        cap.append(el("span", chosen(p.name) ? "No FPP model has this name: pick the one that lights it."
+          : "No FPP model has this name. Tick it to pick one, or add one in FPP (Input/Output Setup > Pixel Overlay Models).", "warn small"));
+      }
       else if (!p.overlay.fits) cap.append(el("span", `FPP model ${p.overlay.name} is smaller than this prop. Make it match the prop in xLights.`, "warn small"));
     } else {
       cap.append(el("span", p.reason || "Can't be used.", "muted small"));
@@ -255,10 +263,33 @@ function renderProps() {
     card.append(cap);
     box.append(card);
   }
+  renderAccents();
   const used = draft.props.map((p) => p.overlay).filter(Boolean);
   const dup = used.length !== new Set(used).size;
   $("props-next").disabled = !draft.props.length || draft.props.some((p) => !p.overlay) || dup;
   if (dup) say($("layout-result"), "Two props use the same FPP model. Give each its own.", "err");
+}
+
+// Accents (a bow, a hat): one color per name, as faces.colors.accents keeps them. Without one they stay dark.
+function renderAccents() {
+  const names = [...new Set(draft.props.flatMap((c) => (layoutProps.find((p) => p.name === c.name) || {}).accents || []))].sort();
+  const box = $("accents");
+  box.hidden = !names.length;
+  const list = $("accent-list");
+  list.replaceChildren();
+  for (const name of names) {
+    if (!draft.accents[name]) draft.accents[name] = ACCENT_DEFAULT;
+    const input = el("input");
+    input.type = "color";
+    input.id = `accent-${names.indexOf(name)}`;
+    input.value = draft.accents[name];
+    input.addEventListener("input", () => { draft.accents[name] = input.value; });
+    const label = el("label", name);
+    label.htmlFor = input.id;
+    const row = el("div", null, "row");
+    row.append(input, label);
+    list.append(row);
+  }
 }
 
 // ---- voices ----
@@ -320,6 +351,8 @@ function renderSummary() {
   const part = { any: "every part", low: "low part", high: "high part" };
   add("Singing props", draft.props.map((p) => `${p.name} (${part[p.voice]}, FPP model ${p.overlay})`).join("\n"));
   add("Playlist", draft.playlist || "-");
+  const acc = Object.entries(usedAccents()).map(([n, c]) => `${n} ${c}`);
+  if (acc.length) add("Accent colors", acc.join("\n"));
   $("finish-result").replaceChildren();
 }
 
@@ -331,8 +364,9 @@ $("finish").addEventListener("click", async () => {
     const r = await api("/api/setup/finish", {
       stream: draft.stream, playlist: draft.playlist,
       props: draft.props.map(({ name, overlay, voice }) => ({ name, overlay, voice })),
+      accents: usedAccents(),
     });
-    const box = [el("p", "Saved. CarolSync is starting.", "ok")];
+    const box = [el("p", "Saved. CarolSync is starting.", "ok"), nextSteps()];
     if (r.token) {
       box.push(el("p", "Your access code for this page, for other browsers and phones. Write it down; it isn't shown again:"),
         el("p", r.token, "code"),
@@ -363,6 +397,25 @@ $("finish").addEventListener("click", async () => {
     $("finish").disabled = false;
   }
 });
+
+function usedAccents() {                           // only the accents of props still ticked
+  const names = new Set(draft.props.flatMap((c) => (layoutProps.find((p) => p.name === c.name) || {}).accents || []));
+  return Object.fromEntries(Object.entries(draft.accents).filter(([n]) => names.has(n)));
+}
+
+function nextSteps() {                             // what FPP needs, which the wizard doesn't change
+  const box = el("div");
+  const stream = `http://${window.location.hostname}:8010/carolsync.mp3`;
+  box.append(el("strong", "Then, in FPP:"));
+  const ol = el("ol");
+  const li1 = el("li", "In the After Hours plugin, set the stream to ");
+  li1.append(el("code", stream), ".");
+  const li2 = el("li", `Make sure the playlist ${draft.playlist} starts After Hours: the faces move only while it plays.`);
+  const li3 = el("li", "Play it, watch a prop, and line the mouths up with the sound on the dashboard's Sync card (docs/calibration.md).");
+  ol.append(li1, li2, li3);
+  box.append(ol);
+  return box;
+}
 
 function waitForStart(ready) {                     // /healthz is open; only setup mode answers setup: true
   const started = Date.now();
