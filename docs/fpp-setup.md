@@ -43,7 +43,7 @@ copy, so playing the original directly puts the mouths several seconds late.
 
 The gate polls `/api/fppd/status` once a second and drives the faces only while the current
 playlist name is in `gate.playlists` (default `["CarolSync"]`). Create a playlist with that
-name that starts the After Hours stream (the plugin adds a "Start After Hours music" command),
+name that starts the After Hours stream (add a Command entry: "FPP After Hours Plugin - Start"),
 or put your existing interstitial playlist's name in the config.
 
 Outside that playlist the overlays are cleared and disabled, so your sequenced show owns the
