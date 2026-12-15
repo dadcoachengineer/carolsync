@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 260" width="960" height="260" role="img" aria-labelledby="t d">
+  <title id="t">How CarolSync works</title>
+  <desc id="d">The internet radio station goes to CarolSync, which finds the singing voice, picks the mouth shapes and holds the music back about two seconds. CarolSync sends the music and the mouth and eye movements to FPP. FPP plays the music on your speakers or FM and lights your props.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .box { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1.5; }
+    .main { fill: #f6f8fa; stroke: #1a7f37; stroke-width: 2; }
+    .title { font-size: 17px; font-weight: 600; fill: #1f2328; }
+    .sub { font-size: 13px; fill: #59636e; }
+    .step { fill: #1a7f37; } .stepnum { font-size: 11px; font-weight: 700; fill: #ffffff; }
+    .step-text { font-size: 13.5px; fill: #1f2328; }
+    .lbl { font-size: 13px; font-weight: 600; }
+    .grey { stroke: #8c959f; } .grey-fill { fill: #8c959f; }
+    .music { stroke: #0969da; } .music-fill { fill: #0969da; }
+    .face { stroke: #bf8700; } .face-fill { fill: #9a6700; } .face-head { fill: #bf8700; }
+    .arrow { fill: none; stroke-width: 2; stroke-linecap: round; }
+    .icon { fill: none; stroke: #59636e; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .tree { fill: #1a7f37; } .eye { fill: #ddf4ff; } .mouth { fill: #ffd8a8; }
+    @media (prefers-color-scheme: dark) {
+      .box { fill: #161b22; stroke: #30363d; }
+      .main { fill: #161b22; stroke: #3fb950; }
+      .title { fill: #e6edf3; } .sub { fill: #9198a1; } .icon { stroke: #9198a1; }
+      .grey { stroke: #6e7681; } .grey-fill { fill: #6e7681; }
+      .music { stroke: #4493f8; } .music-fill { fill: #4493f8; }
+      .face { stroke: #d29922; } .face-fill { fill: #d29922; } .face-head { fill: #d29922; }
+      .tree { fill: #2ea043; } .step { fill: #2ea043; } .step-text { fill: #e6edf3; }
+    }
+  </style>
+  <defs>
+    <marker id="hg" markerUnits="userSpaceOnUse" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="10" markerHeight="10" orient="auto"><path class="grey-fill" d="M0 1 L10 5 L0 9 z"/></marker>
+    <marker id="hm" markerUnits="userSpaceOnUse" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="10" markerHeight="10" orient="auto"><path class="music-fill" d="M0 1 L10 5 L0 9 z"/></marker>
+    <marker id="hf" markerUnits="userSpaceOnUse" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="10" markerHeight="10" orient="auto"><path class="face-head" d="M0 1 L10 5 L0 9 z"/></marker>
+  </defs>
+
+  <!-- internet radio -->
+  <rect class="box" x="10" y="90" width="160" height="90" rx="12"/>
+  <g class="icon" transform="translate(90 113)">
+    <circle cx="0" cy="0" r="3"/>
+    <path d="M-9 -9 a13 13 0 0 0 0 18 M9 -9 a13 13 0 0 1 0 18 M-15 -15 a21 21 0 0 0 0 30 M15 -15 a21 21 0 0 1 0 30"/>
+  </g>
+  <text class="title" x="90" y="152" text-anchor="middle">Internet radio</text>
+  <text class="sub" x="90" y="170" text-anchor="middle">the station you play</text>
+
+  <path class="arrow grey" d="M172 135 H241" marker-end="url(#hg)"/>
+
+  <!-- CarolSync -->
+  <rect class="main" x="245" y="70" width="230" height="130" rx="14"/>
+  <text class="title" x="360" y="100" text-anchor="middle">CarolSync</text>
+  <circle class="step" cx="274" cy="126" r="9"/><text class="stepnum" x="274" y="130" text-anchor="middle">1</text>
+  <text class="step-text" x="291" y="131">Finds the singing voice</text>
+  <circle class="step" cx="274" cy="150" r="9"/><text class="stepnum" x="274" y="154" text-anchor="middle">2</text>
+  <text class="step-text" x="291" y="155">Picks the mouth shapes</text>
+  <circle class="step" cx="274" cy="174" r="9"/><text class="stepnum" x="274" y="178" text-anchor="middle">3</text>
+  <text class="step-text" x="291" y="179">Holds the music back ~2 s</text>
+
+  <!-- to FPP -->
+  <text class="lbl music-fill" x="555" y="104" text-anchor="middle">music</text>
+  <path class="arrow music" d="M477 115 H631" marker-end="url(#hm)"/>
+  <path class="arrow face" d="M477 155 H631" marker-end="url(#hf)"/>
+  <text class="lbl face-fill" x="555" y="176" text-anchor="middle">mouths and eyes</text>
+
+  <!-- FPP -->
+  <rect class="box" x="635" y="85" width="120" height="100" rx="12"/>
+  <text class="title" x="695" y="131" text-anchor="middle">FPP</text>
+  <text class="sub" x="695" y="151" text-anchor="middle">your show player</text>
+
+  <!-- outputs -->
+  <path class="arrow music" d="M757 115 H772 Q780 115 780 107 V68 Q780 60 788 60 H796" marker-end="url(#hm)"/>
+  <path class="arrow face" d="M757 155 H772 Q780 155 780 163 V202 Q780 210 788 210 H796" marker-end="url(#hf)"/>
+
+  <rect class="box" x="800" y="20" width="150" height="80" rx="12"/>
+  <g class="icon" transform="translate(830 60)">
+    <path d="M-8 -6 h6 l8 -7 v26 l-8 -7 h-6 z"/>
+    <path d="M10 -5 a8 8 0 0 1 0 10"/>
+  </g>
+  <text class="title" x="895" y="57" text-anchor="middle">Speakers</text>
+  <text class="sub" x="895" y="77" text-anchor="middle">or FM radio</text>
+
+  <rect class="box" x="800" y="170" width="150" height="80" rx="12"/>
+  <g transform="translate(832 212)">
+    <path class="tree" d="M0 -24 L18 17 H-18 z"/>
+    <circle class="eye" cx="-5" cy="-3" r="2.4"/><circle class="eye" cx="5" cy="-3" r="2.4"/>
+    <ellipse class="mouth" cx="0" cy="7" rx="4.5" ry="3.5"/>
+  </g>
+  <text class="title" x="898" y="207" text-anchor="middle">Your props</text>
+  <text class="sub" x="898" y="227" text-anchor="middle">sing along</text>
+</svg>
