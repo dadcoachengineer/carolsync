@@ -399,9 +399,14 @@ def make_setup_app(wizard, code):
     async def finish(request: Request):
         try:
             data = await body(request, 64 * 1024)
+            result = await run_in_threadpool(wizard.finish, data)
         except setup_wizard.SetupError as e:
             return failed(e)
-        return await answer(wizard.finish, data)
+        resp = JSONResponse(result)
+        if result.get("token"):                       # the new access code: stay signed in across the restart
+            resp.set_cookie(auth.COOKIE, auth.session_value(result["token"]), max_age=auth.COOKIE_MAX_AGE,
+                            httponly=True, samesite="strict", secure=request.url.scheme == "https", path="/")
+        return resp
 
     return app
 

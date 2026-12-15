@@ -103,8 +103,9 @@ def save_token(config_path, token):
     """write the token file, readable by its owner only, in one step."""
     path = token_path(config_path)
     tmp = f"{path}.{os.getpid()}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)                         # a leftover temp file keeps its old mode otherwise
         with os.fdopen(fd, "w") as fh:
             fh.write(token + "\n")
         os.replace(tmp, path)

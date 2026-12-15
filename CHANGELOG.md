@@ -25,8 +25,8 @@
   FPP on the network and reads its overlay models and playlists (read-only), reads every singing
   prop from the xLights layout (drawn from its own lights and matched to FPP by name), asks for
   voices and the playlist, and writes `config.yaml`, `face_maps.json` and `token` after the same
-  checks as `check.py`. Then it starts CarolSync. The setup code stays as the access code
-  (`config/token`; `CAROLSYNC_TOKEN` wins).
+  checks as `check.py`. Then it starts CarolSync with a new access code, shown once and kept in
+  `config/token` (`CAROLSYNC_TOKEN` wins); the setup code in the log stops working.
 - `install.sh`: creates `.env` with random passwords, picks the GPU or CPU build
   (`compose.override.yaml` on a host with no NVIDIA GPU), lets the sidecar write `./config`, starts
   CarolSync and prints the wizard link.

@@ -149,3 +149,4 @@ body.login .err { color: var(--bad); min-height: 1.2rem; margin: 0 0 .5rem; }
 .summary dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .row[hidden] { display: none; }
 .pane .warn:empty { display: none; }
+.pane .code { font: 600 1.35rem/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .04em; margin: .3rem 0 .6rem; }

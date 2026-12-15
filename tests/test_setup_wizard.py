@@ -186,6 +186,18 @@ def test_read_layout_explains_bad_files(xml, words):
     assert words in str(e.value)
 
 
+def test_read_layout_refuses_text_that_is_not_utf8():
+    with pytest.raises(sw.SetupError, match="isn't an xLights layout"):
+        sw.read_layout("<xrgb>\ud800</xrgb>")
+
+
+def test_read_layout_refuses_an_absurd_matrix():
+    xml = ("<xrgb><models><model name='Huge' DisplayAs='Horiz Matrix' StringType='RGB Nodes' parm1='100000' "
+           "parm2='100000'><faceInfo Name='F' Type='NodeRange' Mouth-AI='1-2'/></model></models></xrgb>")
+    props, maps = sw.read_layout(xml)
+    assert props[0]["usable"] is False and "not a singing prop" in props[0]["reason"] and maps == {}
+
+
 def test_read_layout_refuses_huge_files():
     with pytest.raises(sw.SetupError) as e:
         sw.read_layout("<x>" + " " * sw.MAX_LAYOUT_BYTES + "</x>")
@@ -248,19 +260,47 @@ def wizard(tmp_path, env=ENV):
 
 def test_finish_writes_a_config_that_starts(tmp_path):
     w = wizard(tmp_path)
-    assert w.finish(answers()) == {"ok": True} and w.done.is_set()
+    r = w.finish(answers())
+    assert r["ok"] is True and w.done.is_set()
     loaded = cfgmod.load(str(tmp_path / "config.yaml"), maps_path=str(tmp_path / "face_maps.json"), env=ENV)
     assert loaded.cfg["fpp"]["overlays"][0]["name"] == DEMO
-    assert auth.load_token({}, str(tmp_path / "config.yaml")) == CODE
+    assert r["token"] != CODE and len(r["token"]) >= auth.MIN_TOKEN          # the logged setup code retires
+    assert auth.load_token({}, str(tmp_path / "config.yaml")) == r["token"]
     assert stat.S_IMODE(os.stat(tmp_path / "token").st_mode) == 0o600
-    assert stat.S_IMODE(os.stat(tmp_path / "config.yaml").st_mode) == 0o600
+    assert stat.S_IMODE(os.stat(tmp_path / "config.yaml").st_mode) == 0o644    # no secrets in it
     assert sorted(os.listdir(tmp_path)) == ["config.yaml", "face_maps.json", "token"]   # no scratch left
 
 
 def test_finish_keeps_an_env_token(tmp_path):
     w = wizard(tmp_path, env=dict(ENV, CAROLSYNC_TOKEN=CODE))
-    w.finish(answers())
+    assert w.finish(answers())["token"] is None
     assert not (tmp_path / "token").exists()
+
+
+def test_finish_keeps_existing_face_maps_as_bak(tmp_path):
+    (tmp_path / "face_maps.json").write_text('{"hand": "tuned"}')
+    wizard(tmp_path).finish(answers())
+    assert (tmp_path / "face_maps.json.bak").read_text() == '{"hand": "tuned"}'
+    assert DEMO in json.loads((tmp_path / "face_maps.json").read_text())
+
+
+def test_finish_explains_a_failed_write(tmp_path, monkeypatch):
+    w = wizard(tmp_path)
+
+    def full(*a, **k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(sw, "_write", full)
+    with pytest.raises(sw.SetupError) as e:
+        w.finish(answers())
+    assert e.value.status == 500 and "No space left" in str(e.value) and not w.done.is_set()
+
+
+def test_save_token_survives_a_leftover_temp_file(tmp_path):
+    path = str(tmp_path / "config.yaml")
+    (tmp_path / f"token.{os.getpid()}.tmp").write_text("stale")
+    auth.save_token(path, "fresh-token-for-tests-only")
+    assert auth.load_token({}, path) == "fresh-token-for-tests-only"
+    assert os.listdir(tmp_path) == ["token"]
 
 
 def test_finish_only_once_and_never_over_a_config(tmp_path):
@@ -351,7 +391,10 @@ def test_setup_app_walks_through_and_saves(tmp_path):
     assert props[0]["overlay"]["fits"] is True
     bad = c.post("/api/setup/finish", json=answers(playlist="Nope"), headers=h)
     assert bad.status_code == 422 and bad.json()["problems"]
-    assert c.post("/api/setup/finish", json=answers(), headers=h).json() == {"ok": True}
+    done = c.post("/api/setup/finish", json=answers(), headers=h)
+    token = done.json()["token"]
+    assert done.json()["ok"] is True and token != CODE
+    assert auth.session_value(token) in done.headers["set-cookie"]             # signed in for the new code
     assert w.done.is_set() and (tmp_path / "config.yaml").exists()
 
 
@@ -366,6 +409,15 @@ def test_setup_app_refuses_bad_requests(tmp_path):
     assert c.post("/api/setup/finish", json=answers(), headers=h).status_code == 409   # no FPP yet
     big = {"xml": "x" * (sw.MAX_LAYOUT_BYTES * 2 + 10)}
     assert c.post("/api/setup/layout", json=big, headers=h).status_code == 413
+
+
+def test_setup_refuses_a_short_env_token(monkeypatch):
+    import sidecar
+    seen = []
+    monkeypatch.setattr(sidecar, "log", lambda m, level=None, **k: seen.append((level, m)))
+    monkeypatch.setenv("CAROLSYNC_TOKEN", "short")
+    sidecar.run_setup("/nonexistent/config.yaml")
+    assert seen[-1][0] == "error" and "shorter than 16" in seen[-1][1]
 
 
 def test_sidecar_starts_setup_when_there_is_no_config(tmp_path, monkeypatch):

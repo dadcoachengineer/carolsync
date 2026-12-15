@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 SHAPES = ["AI", "E", "etc", "FV", "L", "MBP", "O", "U", "WQ", "rest"]
 PARTS = ["FaceOutline", "Eyes-Open", "Eyes-Closed"] + [f"Mouth-{s}" for s in SHAPES]
 NODE_FACES = ("NodeRange", "SingleNode", "Coro")    # xLights reads a missing Type as SingleNode
+MAX_NODES = 100_000                                 # far beyond any singing prop; refuses corrupt sizes
 
 
 def face_type(fi):
@@ -91,6 +92,9 @@ def matrix_points(model):
     l_to_r = (model.get("Dir") or "L") != "R"
     alternate = model.get("AlternateNodes") == "true"
     no_zig = model.get("NoZig") == "true"
+    if strings * per_string > MAX_NODES:
+        raise ValueError(f"{model.get('name')!r}: {strings} x {per_string} nodes is more than {MAX_NODES}; "
+                         "that is not a singing prop")
     n_strands = strings * strands
     per_strand = per_string // strands
     per_string = per_strand * strands

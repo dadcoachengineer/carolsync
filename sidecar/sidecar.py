@@ -333,6 +333,10 @@ def run_setup(path):
     from server import Server, make_setup_app
     code = auth.token_from_env(os.environ) or auth.new_setup_code()
     host = os.environ.get("CAROLSYNC_SETUP_HOST", "0.0.0.0")
+    ok, reason = auth.bind_policy(host, code)
+    if not ok:
+        log(f"[setup] {reason}; can't start the setup wizard", level="error")
+        return
     port = int(os.environ.get("CAROLSYNC_SETUP_PORT", "8020"))
     wizard = setup_wizard.Wizard(path, code)
     srv = Server(make_setup_app(wizard, code), host, port, log=log)

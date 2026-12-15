@@ -21,9 +21,12 @@ It asks for the radio stream, FPP, your xLights layout file, voices and the play
 answer as you go: it listens to the stream, reads FPP's overlay models and playlists (it never
 changes FPP), and draws each prop from the face in your layout. **Save and start** runs the same
 checks as `check.py`, then writes `config.yaml`, `face_maps.json` and `token` to the config folder
-and starts CarolSync. From then on the page listens on your network, and the setup code is its
-access code (kept in `config/token`; `CAROLSYNC_TOKEN` in `.env` takes precedence). Every other
-setting starts at its default; change them later in the config editor.
+and starts CarolSync. From then on the page listens on your network with a new access code, shown once
+on the last step (that browser stays signed in, and the setup code in the log stops working). It is
+kept in `config/token`, readable with `sudo cat config/token`; `CAROLSYNC_TOKEN` in `.env` takes
+precedence, and with it set the wizard keeps that. An existing `face_maps.json` is kept as
+`face_maps.json.bak`. Every other setting starts at its default; change them later in the config
+editor.
 
 The wizard needs the sidecar (uid 10001) to be able to write the config folder, which `install.sh`
 arranges, and `ICECAST_SOURCE_PASSWORD` in `.env`. It says so if either is missing.

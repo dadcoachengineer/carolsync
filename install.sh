@@ -96,7 +96,7 @@ for _ in $(seq 1 60); do
     say ""
     printf '%s\n' "$lines" | grep 'setup code' | tail -n 1 | sed 's/.*\[setup\] /  /'
     say ""
-    say "Keep the setup code: it becomes your access code for the CarolSync web page."
+    say "When you save, the wizard gives you a new access code for the CarolSync web page."
     exit 0
   fi
   sleep 2

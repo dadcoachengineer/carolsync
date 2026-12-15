@@ -11,14 +11,16 @@ behind a one-time setup code it prints in its log. The wizard then walks through
                            real nodes, matched to FPP's overlay models by name
   4. voices, 5. playlist   chosen in the browser
   6. finish                build: config.yaml and face_maps.json, checked with config.load exactly as
-                           a start would check them, then written with the setup code as the access
-                           token (auth.save_token). config.yaml is written last: once it exists, the
-                           next start is a normal one.
+                           a start would check them, then written with a new access code
+                           (auth.save_token; the setup code in the log stops working), unless
+                           CAROLSYNC_TOKEN is set. An existing face_maps.json is kept as .bak.
+                           config.yaml is written last: once it exists, the next start is a normal one.
 
 The wizard talks to FPP read-only and never changes it.
 """
 import base64
 import concurrent.futures
+import shutil
 import ipaddress
 import json
 import os
@@ -212,10 +214,15 @@ def read_layout(xml_text, fpp_models=()):
     and overlay the FPP overlay model it matches by name ({"name", "start", "count", "fits"}) or None."""
     if not isinstance(xml_text, str) or not xml_text.strip():
         raise SetupError("Choose your xLights layout file (xlights_rgbeffects.xml).")
-    if len(xml_text.encode()) > MAX_LAYOUT_BYTES:
+    try:
+        data = xml_text.encode()
+    except UnicodeEncodeError:
+        raise SetupError("That file isn't an xLights layout. In your xLights show folder, choose "
+                         "xlights_rgbeffects.xml.")
+    if len(data) > MAX_LAYOUT_BYTES:
         raise SetupError("That file is too large to be the props from an xLights layout.", status=413)
     try:
-        root = ET.fromstring(xml_text)
+        root = ET.fromstring(data)
     except ET.ParseError:
         raise SetupError("That file isn't an xLights layout. In your xLights show folder, choose "
                          "xlights_rgbeffects.xml.")
@@ -320,7 +327,7 @@ def build(draft, maps, fpp, gpu, maps_path):
     head = (f"# CarolSync config, written by the setup wizard (CarolSync {__version__}).\n"
             "# Every other setting uses its default; see config.example.yaml for all of them.\n"
             "# Next: line the mouths up with your speakers with the Sync slider (docs/calibration.md).\n"
-            "# Check it: python sidecar/check.py config/config.yaml\n\n")
+            "# Check it: docker compose run --rm --no-deps sidecar python check.py\n\n")
     return head + yaml.safe_dump(cfg, sort_keys=False, default_flow_style=False), out_maps
 
 
@@ -383,12 +390,19 @@ class Wizard:
                 raise SetupError(f"CarolSync can't write to its config folder ({folder}). Run install.sh, or "
                                  "see docs/web-ui.md on letting it save.", status=500)
             self._check(text, maps, folder)
-            _write(maps_path, json.dumps(maps, indent=1) + "\n", 0o644)
-            if auth.token_from_env(self.env) is None:
-                auth.save_token(self.path, self.token)
-            _write(self.path, text, 0o600)
+            token = None if auth.token_from_env(self.env) else auth.new_setup_code()
+            try:
+                if os.path.exists(maps_path):
+                    shutil.copy2(maps_path, maps_path + ".bak")
+                _write(maps_path, json.dumps(maps, indent=1) + "\n", 0o644)
+                if token:
+                    auth.save_token(self.path, token)
+                _write(self.path, text, 0o644)          # no secrets in it: the password stays in .env
+            except OSError as e:
+                raise SetupError(f"CarolSync couldn't save to {folder} ({e.strerror or e}). Nothing is set up "
+                                 "yet; fix that and press Save again.", status=500)
             self.done.set()
-        return {"ok": True}
+        return {"ok": True, "token": token}
 
     def _check(self, text, maps, folder):
         """the same checks a start runs, on copies in a scratch folder."""
@@ -407,8 +421,9 @@ class Wizard:
 
 def _write(path, text, mode):
     tmp = f"{path}.{os.getpid()}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
     try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+        os.fchmod(fd, mode)
         with os.fdopen(fd, "w") as fh:
             fh.write(text)
         os.replace(tmp, path)

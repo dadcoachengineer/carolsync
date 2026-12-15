@@ -304,6 +304,7 @@ $("playlist-refresh").addEventListener("click", async () => {
   if (!draft.fpp) return;
   try {
     draft.fpp = await api("/api/setup/fpp", { host: draft.fpp.host });
+    relink();
   } catch (_) { /* keep the old list */ }
   renderPlaylists();
 });
@@ -327,13 +328,30 @@ $("finish").addEventListener("click", async () => {
   out.replaceChildren(el("p", "Saving...", "muted"));
   $("finish").disabled = true;
   try {
-    await api("/api/setup/finish", {
+    const r = await api("/api/setup/finish", {
       stream: draft.stream, playlist: draft.playlist,
       props: draft.props.map(({ name, overlay, voice }) => ({ name, overlay, voice })),
     });
-    out.replaceChildren(el("p", "Saved. CarolSync is starting; this page opens the dashboard in a moment.", "ok"));
+    const box = [el("p", "Saved. CarolSync is starting.", "ok")];
+    if (r.token) {
+      box.push(el("p", "Your access code for this page, for other browsers and phones. Write it down; it isn't shown again:"),
+        el("p", r.token, "code"),
+        el("p", "Lost it? It's in the file token in CarolSync's config folder.", "muted small"));
+      const go = el("button", "Starting...");
+      go.type = "button";
+      go.className = "primary";
+      go.disabled = true;
+      go.addEventListener("click", () => { window.location.href = "/"; });
+      const row = el("div", null, "row");
+      row.append(go);
+      box.push(row);
+      waitForStart(() => { go.disabled = false; go.textContent = "Open the dashboard"; });
+    } else {
+      box.push(el("p", "Sign in with your CAROLSYNC_TOKEN. This page opens the dashboard in a moment.", "muted small"));
+      waitForStart(() => { window.location.href = "/"; });
+    }
+    out.replaceChildren(...box);
     $("finish-nav").hidden = true;
-    waitForStart();
   } catch (e) {
     const box = [el("p", e.message, "err")];
     if (e.problems && e.problems.length) {
@@ -346,12 +364,13 @@ $("finish").addEventListener("click", async () => {
   }
 });
 
-function waitForStart() {
+function waitForStart(ready) {                     // /healthz is open; only setup mode answers setup: true
   const started = Date.now();
   const tick = async () => {
     try {
-      const r = await fetch("/api/setup", { headers: { Accept: "application/json" } });
-      if (r.status === 404 || r.status === 401) { window.location.href = "/"; return; }
+      const r = await fetch("/healthz", { headers: { Accept: "application/json" } });
+      const body = await r.json();
+      if (!body.setup) { ready(); return; }
     } catch (_) { /* restarting */ }
     if (Date.now() - started < 120000) setTimeout(tick, 1500);
     else $("finish-result").append(el("p", "CarolSync hasn't come back yet. Check its log: docker compose logs sidecar", "warn"));
