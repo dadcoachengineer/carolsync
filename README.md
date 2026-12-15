@@ -21,9 +21,9 @@ land on the words.
 - **Song titles.** The upstream stream's now-playing title is republished on the local mount, in
   step with the delayed audio.
 
-> Status: 0.2.0. The core pipeline runs nightly on one three-tree display. 0.2.0 adds config
-> validation, health and metrics endpoints, structured logs and hot reload
-> ([changelog](CHANGELOG.md)). A web UI is the next milestone ([roadmap](#roadmap)).
+> Status: 0.3.0. The core pipeline runs nightly on one three-tree display. 0.3.0 adds a web UI:
+> live status, a face preview, a sync slider, a config editor and a log tail
+> ([web UI](docs/web-ui.md), [changelog](CHANGELOG.md)). Upgrading: [docs/upgrading.md](docs/upgrading.md).
 
 ## How it works
 
@@ -105,7 +105,7 @@ docker compose logs -f sidecar
 Healthy startup:
 
 ```
-[run] CarolSync 0.2.0
+[run] CarolSync 0.3.0
 [engine] demucs on cuda, align 1.0s, latency 2.0s
 [run] mode=demucs budget=4.5s separator latency=2.0s + compute
 [run] streaming
@@ -231,8 +231,8 @@ edit before using it:
 
 ## Roadmap
 
-- **0.3 web UI:** live status, face preview, config editor, a sync slider for calibration, logs.
-- **Later:** an FPP plugin page; lyric-aligned mouths from synced lyrics where available.
+- **Next:** an FPP plugin page.
+- **Later:** lyric-aligned mouths from synced lyrics where available.
 
 ## Development
 
