@@ -17,6 +17,9 @@
   including the model's own node names), faces on Matrix and Tree models (node positions laid out
   as xLights does, with start corner, zigzag and alternate nodes), 3D Custom models (front view),
   and the newer CustomWidth/CustomHeight fields. `--list` says why a prop can't be used.
+- `/status` has `voices`: each prop's part from the running director (`low`, `high`, `any` for an
+  untagged prop that sings only when everyone does, `all` when there is no low/high split). With
+  `director.singers` it tells who is singing right now. For the FPP plugin's status page.
 
 ### Changed
 
@@ -52,9 +55,6 @@
   the same nodes as `1-48`.
 - Importer: props with RGBW or single-color pixels are refused with the reason instead of
   producing a face map that lights the wrong channels.
-- `/status` has `voices`: each prop's part from the running director (`low`, `high`, `any` for an
-  untagged prop that sings only when everyone does, `all` when there is no low/high split). With
-  `director.singers` it tells who is singing right now. For the FPP plugin's status page.
 
 ## 0.3.0 (2026-12-14): web UI
 
