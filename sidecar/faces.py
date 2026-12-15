@@ -10,7 +10,7 @@ only if config gives that accent a color.
 
 Mouth shapes (xLights Papagayo set): AI E etc FV L MBP O U WQ rest
 """
-import json, os, random
+import json, random
 
 SHAPES = ("AI", "E", "etc", "FV", "L", "MBP", "O", "U", "WQ", "rest")
 

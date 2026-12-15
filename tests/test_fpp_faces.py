@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 import time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "sidecar"))
 from fpp import FPPClient
-from faces import FaceRig, load_maps, SHAPES
+from faces import FaceRig, SHAPES
 
 MODELS = [{"Name": "CS_Prop1", "StartChannel": 1001, "ChannelCount": 756},
           {"Name": "CS_Prop2", "StartChannel": 2001, "ChannelCount": 756},
@@ -50,7 +50,6 @@ def test_rig_buffers_and_shapes():
     plain = FaceRig("CS_Demo1", fmap)
     capped = FaceRig("CS_Demo1", fmap, colors={"accents": {"Cap": [200, 0, 6]}}, channel_count=330)
     assert plain.n == 318 and capped.n == 330          # overlay may be larger than the face; tail stays dark
-    lit = lambda b: sum(1 for i in range(0, len(b), 3) if any(b[i:i + 3]))
     seen = set()
     for s in SHAPES:
         b = plain.render(s, 1.0, eyes_closed=False)

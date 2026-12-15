@@ -1,7 +1,6 @@
 import os, sys, time
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "sidecar"))
-import engine
 from engine import Analyzer
 
 SR, FMS = 44100, 20
