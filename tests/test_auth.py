@@ -403,3 +403,82 @@ def test_without_a_token_there_is_no_password(tmp_path):
     c = TestClient(a, base_url=LOCAL)
     assert c.get("/status").json() == SNAP
     assert c.get("/api/access").status_code == 404
+
+
+# ---- review findings on the web password ----
+
+def test_bad_create_requests_dont_reset_the_guess_count(tmp_path):
+    a, _ = pw_app(tmp_path)
+    c = TestClient(a, base_url=LAN)
+    codes = []
+    for i in range(auth.MAX_FAILURES + 1):
+        c.post("/login", json={"password": "x"})                                # a 400: refunded, not a reset
+        codes.append(c.post("/login", json={"token": f"guess-{i}-0123456789"}).status_code)
+    assert codes[-1] == 429
+
+
+def test_current_password_guesses_are_rate_limited(tmp_path):
+    c, _ = signed_in(tmp_path)
+    codes = [c.post("/api/access/password", json={"current": f"guess-{i}-xx", "new": "another one"}).status_code
+             for i in range(auth.MAX_FAILURES + 1)]
+    assert codes[:auth.MAX_FAILURES] == [403] * auth.MAX_FAILURES and codes[-1] == 429
+
+
+def test_unstorable_characters_are_refused_not_a_crash(tmp_path):
+    a, pw = pw_app(tmp_path)
+    c = TestClient(a, base_url=LAN)
+    lone = '"' + "\\ud800" * 8 + '"'
+    r = c.post("/login", content='{"password": ' + lone + '}', headers={"Content-Type": "application/json"})
+    assert r.status_code == 400 and "can't store" in r.json()["error"] and not pw.is_set()
+    r = c.post("/login", content='{"token": "\\ud800"}', headers={"Content-Type": "application/json"})
+    assert r.status_code == 401
+
+
+def test_a_changed_password_is_read_even_with_the_same_mtime(tmp_path):
+    pw = auth.Passwords(str(tmp_path / "config.yaml"))
+    assert pw.create(PW)
+    st = os.stat(pw.path)
+    assert pw.check(PW)
+    pw.change("another one")
+    os.utime(pw.path, ns=(st.st_atime_ns, st.st_mtime_ns))                     # a coarse clock: same mtime
+    assert pw.check("another one") and not pw.check(PW)
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a non-root POSIX user")
+def test_an_unwritable_folder_leaves_no_half_password(tmp_path):
+    folder = tmp_path / "cfg"
+    folder.mkdir()
+    a, pw = pw_app(folder)
+    folder.chmod(0o500)
+    try:
+        r = TestClient(a, base_url=LAN).post("/login", json={"password": PW})
+        assert r.status_code == 500 and "couldn't save" in r.json()["error"]
+        assert os.listdir(folder) == [] and not pw.is_set()
+    finally:
+        folder.chmod(0o700)
+
+
+def test_the_access_code_is_not_cached(tmp_path):
+    c, _ = signed_in(tmp_path)
+    assert c.get("/api/access").headers["cache-control"] == "no-store"
+    assert c.post("/api/access/token", json={}).headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("host, ok", [
+    ("192.0.2.5:8020", True), ("[::1]:8020", True), ("localhost:8020", True), ("carolsync:8020", True),
+    ("carolsync.local", True), ("carolsync.lan:8020", True), ("box.home.arpa", True),
+    ("rebind.evil.example:8020", False), ("carolsync.example.com", False), ("", False),
+])
+def test_local_host(host, ok):
+    assert auth.local_host(host) is ok
+
+
+def test_the_first_password_needs_a_local_address(tmp_path):
+    """DNS rebinding: a page on another site can reach this server by its own public name, through a
+    browser on your network. It must not be able to choose the first password."""
+    a, pw = pw_app(tmp_path)
+    evil = TestClient(a, base_url="http://rebind.evil.example:8020")
+    r = evil.post("/login", json={"password": PW})
+    assert r.status_code == 403 and "IP address" in r.json()["error"] and not pw.is_set()
+    assert TestClient(a, base_url="http://192.0.2.5:8020").post("/login", json={"password": PW}).status_code == 204
+    assert evil.post("/login", json={"password": PW}).status_code == 204          # signing in by name is fine after

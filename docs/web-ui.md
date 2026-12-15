@@ -16,6 +16,9 @@ address in its log (`./install.sh` shows it; or `docker compose logs sidecar`):
 The first browser to open the page chooses the password for it, with no code to look up, the way
 Sonarr and Radarr do. Until then anyone on your network who opens the page first could choose it, so
 open it soon after installing; CarolSync logs `[auth] web password set from <address>` either way.
+Open it by IP address (as `install.sh` shows it), `localhost`, or a local name such as
+`carolsync.local`: a public host name can't choose the first password, so another website can't
+reach the page through your browser (DNS rebinding) and choose it for you. Any name signs in after.
 The wizard listens on every network address of the host (`CAROLSYNC_SETUP_HOST` and
 `CAROLSYNC_SETUP_PORT` change that).
 

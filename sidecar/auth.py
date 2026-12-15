@@ -37,6 +37,7 @@ pairing.DEVICE_ROUTES. /api/pair/request and /api/pair/poll are open: pairing.py
 """
 import collections
 import hashlib
+import ipaddress
 import hmac
 import html
 import json
@@ -47,6 +48,7 @@ import time
 import urllib.parse
 
 from fastapi import Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 MIN_TOKEN = 16
@@ -142,7 +144,37 @@ def password_error(pw):
         return f"Use at least {MIN_PASSWORD} characters."
     if len(pw) > MAX_PASSWORD:
         return f"Use at most {MAX_PASSWORD} characters."
+    try:
+        pw.encode()
+    except UnicodeEncodeError:
+        return "That password has characters CarolSync can't store. Try another."
     return None
+
+
+def same(a, b):
+    """a == b for two strings, in constant time; False for anything that isn't a storable string."""
+    try:
+        return isinstance(a, str) and isinstance(b, str) and hmac.compare_digest(a.encode(), b.encode())
+    except UnicodeEncodeError:
+        return False
+
+
+LOCAL_SUFFIXES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain")
+
+
+def local_host(host_header):
+    """True when the page was opened by an IP address, localhost, a one-word name or a local-only
+    domain. Choosing the first password needs one: a page on another site can point its own public name
+    at this server (DNS rebinding) and reach it through your browser, but it can't use these."""
+    h = host_name(host_header)
+    if not h:
+        return False
+    try:
+        ipaddress.ip_address(h)
+        return True
+    except ValueError:
+        pass
+    return "." not in h.rstrip(".") or h.rstrip(".").endswith(LOCAL_SUFFIXES)
 
 
 def hash_password(pw, salt=None):
@@ -183,7 +215,7 @@ class Passwords:
             return None
         except OSError:
             return "unreadable"
-        key = (st.st_mtime_ns, st.st_size)
+        key = (st.st_ino, st.st_mtime_ns, st.st_size)
         if self._cache[0] != key:
             try:
                 with open(self.path) as fh:
@@ -199,28 +231,34 @@ class Passwords:
         stored = self.stored()
         return bool(stored) and isinstance(pw, str) and verify_password(stored, pw)
 
+    def _write_tmp(self, pw):
+        tmp = f"{self.path}.{os.getpid()}.{threading.get_ident()}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(hash_password(pw) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        return tmp
+
     def create(self, pw):
-        """set the first password. False if one is already set (someone else got there first)."""
-        line = hash_password(pw) + "\n"
+        """set the first password, whole or not at all. False if one is already set (someone else got
+        there first). OSError if it can't be written."""
         with self._lock:
+            tmp = self._write_tmp(pw)
             try:
-                fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                os.link(tmp, self.path)                 # fails if the file exists: never two first passwords
+                return True
             except FileExistsError:
                 return False
-            with os.fdopen(fd, "w") as fh:
-                fh.write(line)
-            return True
+            finally:
+                os.unlink(tmp)
 
     def change(self, pw):
-        """replace the password, in one step."""
-        line = hash_password(pw) + "\n"
-        tmp = f"{self.path}.{os.getpid()}.tmp"
+        """replace the password, in one step. OSError if it can't be written."""
         with self._lock:
+            tmp = self._write_tmp(pw)
             try:
-                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                os.fchmod(fd, 0o600)
-                with os.fdopen(fd, "w") as fh:
-                    fh.write(line)
                 os.replace(tmp, self.path)
             finally:
                 if os.path.exists(tmp):
@@ -341,6 +379,13 @@ class Guard:
             q.append(self.clock())
             return False, 0.0
 
+    def refund(self, client):
+        """take back the attempt just counted (a request that wasn't a guess), leaving earlier ones."""
+        with self._lock:
+            q = self._failures.get(client)
+            if q:
+                q.pop()
+
     def succeeded(self, client):
         with self._lock:
             self._failures.pop(client, None)
@@ -410,20 +455,29 @@ def install(app, guard):
             return JSONResponse({"error": "request too large"}, status_code=413)
         token, password = data.get("token"), data.get("password")
         if token is not None:
-            ok = hmac.compare_digest(token.encode(), guard.token.encode())
+            ok = same(token, guard.token)
         elif guard.needs_password():
+            if not local_host(request.headers.get("host")):
+                guard.refund(client)
+                return refuse(form, "Open CarolSync by its IP address (as install.sh shows it) to choose the "
+                              "password.", 403)
             problem = password_error(password)
             if problem is None and form and data.get("confirm") != password:
                 problem = "The two passwords don't match."
             if problem:
-                guard.succeeded(client)                   # not a guess: don't count it against them
+                guard.refund(client)                      # not a guess: don't count it against them
                 return refuse(form, problem, 400)
-            if not guard.passwords.create(password):
+            try:
+                made = await run_in_threadpool(guard.passwords.create, password)
+            except OSError as e:
+                guard.refund(client)
+                return refuse(form, f"CarolSync couldn't save the password ({e.strerror or e}).", 500)
+            if not made:
                 return refuse(form, "A password was just set. Sign in with it.", 409)
             guard.log(f"[auth] web password set from {client}", level="warning")
             ok = True
         elif guard.passwords is not None:
-            ok = guard.passwords.check(password)
+            ok = await run_in_threadpool(guard.passwords.check, password)
         else:
             ok = False
         if not ok:
@@ -434,24 +488,36 @@ def install(app, guard):
                             request, guard)
 
     if guard.passwords is not None:
+        no_store = {"Cache-Control": "no-store"}
+
         @app.get("/api/access")
         def access():
             """the access code for scripts and apps, and whether it can be replaced here."""
-            return {"token": guard.token, "from_env": guard.token_from_env}
+            return JSONResponse({"token": guard.token, "from_env": guard.token_from_env}, headers=no_store)
 
         @app.post("/api/access/password")
         async def change_password(request: Request):
+            client = request.client.host if request.client else "?"
+            guard.prune()
+            limited, retry = guard.attempt(client)        # guesses at the current password count as logins
+            if limited:
+                return JSONResponse({"error": "Too many wrong passwords; wait a minute."}, status_code=429,
+                                    headers={"Retry-After": str(max(1, int(retry) + 1))})
             try:
                 data = await submitted(request)
             except TooLarge:
                 return JSONResponse({"error": "request too large"}, status_code=413)
-            if not guard.passwords.check(data.get("current")):
+            if not await run_in_threadpool(guard.passwords.check, data.get("current")):
                 return JSONResponse({"error": "Your current password is not right."}, status_code=403)
+            guard.succeeded(client)
             problem = password_error(data.get("new"))
             if problem:
                 return JSONResponse({"error": problem}, status_code=400)
-            guard.passwords.change(data["new"])
-            client = request.client.host if request.client else "?"
+            try:
+                await run_in_threadpool(guard.passwords.change, data["new"])
+            except OSError as e:
+                return JSONResponse({"error": f"CarolSync couldn't save the password ({e.strerror or e})."},
+                                    status_code=500)
             guard.log(f"[auth] web password changed from {client}", level="warning")
             return _set_session(JSONResponse({"ok": True}), request, guard)   # other browsers are signed out
 
@@ -468,7 +534,7 @@ def install(app, guard):
                                     status_code=500)
             guard.token = token
             guard.log("[auth] access code replaced from the dashboard", level="warning")
-            return _set_session(JSONResponse({"token": token}), request, guard)
+            return _set_session(JSONResponse({"token": token}, headers=no_store), request, guard)
 
     @app.post("/logout")
     def logout(request: Request):
