@@ -191,3 +191,21 @@ def test_child_output_masks_registered_secrets(fmt, capfd):
     e = logs.tail.since(before)[-1]
     assert e["tag"] == "ffmpeg" and e["level"] == "warning" and "********" in e["msg"]
     logs.setup(env={})
+
+
+def test_spawn_on_line_can_hold_lines_back():
+    """issue #79: the push reports Icecast's 403 itself, so ffmpeg's own lines for it aren't shown."""
+    buf = io.StringIO()
+    logs.setup(env={"LOG_FORMAT": "json"}, stream=buf)
+    seen = []
+
+    def on_line(line):
+        seen.append(line)
+        return line == "boom"
+    assert logs.spawn(CHILD, tag="ffmpeg", on_line=on_line, stdout=subprocess.DEVNULL).wait() == 0
+    deadline = time.monotonic() + 3
+    while not buf.getvalue() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.1)
+    assert seen == ["boom", "bang"]
+    assert [r["msg"] for r in lines(buf)] == ["bang"]

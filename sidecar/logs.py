@@ -232,10 +232,12 @@ def _excepthook(exc_type, exc, tb, thread=None):
                   extra={"fields": None})
 
 
-def spawn(args, tag="ffmpeg", **kw):
+def spawn(args, tag="ffmpeg", on_line=None, **kw):
     """subprocess.Popen with the child's stderr read line by line: written to ours as printed, secrets
     masked (human), or wrapped as warnings under [tag] (json; ffmpeg runs at -loglevel warning, so
-    nearly every line is one; _FFMPEG_INFO lists the ones that are only info). Either way each line also reaches the web UI's tail."""
+    nearly every line is one; _FFMPEG_INFO lists the ones that are only info). Either way each line also reaches the web UI's tail.
+    on_line(line) sees each line first; when it returns True the line is the caller's to report, and
+    is not written."""
     r, w = os.pipe()
     try:
         p = subprocess.Popen(args, stderr=w, **kw)
@@ -244,7 +246,7 @@ def spawn(args, tag="ffmpeg", **kw):
         raise
     finally:
         os.close(w)                                    # the child holds its own copy
-    threading.Thread(target=_pump, args=(r, tag), daemon=True).start()
+    threading.Thread(target=_pump, args=(r, tag, on_line), daemon=True).start()
     return p
 
 
@@ -252,12 +254,14 @@ def spawn(args, tag="ffmpeg", **kw):
 _FFMPEG_INFO = ("Guessed Channel Layout",)
 
 
-def _pump(fd, tag):
+def _pump(fd, tag, on_line=None):
     json_mode = _format == "json"
     with os.fdopen(fd, "rb") as fh:
         for raw in fh:
             text = raw.decode(errors="replace")
             line = text.rstrip()
+            if on_line and line and on_line(line):
+                continue
             info = any(m in line for m in _FFMPEG_INFO)
             if json_mode:
                 if line:

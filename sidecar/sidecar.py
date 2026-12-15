@@ -36,6 +36,7 @@ from faces import FaceRig, load_maps
 from fpp import FPPClient
 from director import Director
 from icy import IcyReader, set_title
+from push import Push
 from reload import ConfigWatcher, signature
 from sync_control import SyncControl
 from config_editor import ConfigEditor
@@ -83,7 +84,7 @@ def ffmpeg_pull(cfg):
         stdout=subprocess.PIPE, bufsize=0)
 
 
-def ffmpeg_push(cfg):
+def ffmpeg_push(cfg, on_line=None):
     u, r = cfg["upstream"], cfg["republish"]
     pw = os.environ.get("ICECAST_SOURCE_PASSWORD") or r["source_pass"]
     sink = f"icecast://{r['source_user']}:{pw}@{r['icecast_host']}:{r['icecast_port']}{r['mount']}"
@@ -92,7 +93,7 @@ def ffmpeg_push(cfg):
          "-f", "s16le", "-ar", str(u["sample_rate"]), "-ac", "2", "-i", "-",
          "-acodec", "libmp3lame", "-b:a", f"{r['bitrate_kbps']}k",
          "-content_type", "audio/mpeg", "-f", "mp3", sink],
-        stdin=subprocess.PIPE, bufsize=0)
+        on_line=on_line, stdin=subprocess.PIPE, bufsize=0)
 
 
 class Gate:
@@ -346,6 +347,8 @@ def stop_ffmpeg(pull, push):
     except (AttributeError, OSError, ValueError):
         pass
     for p in (pull, push):
+        if p is None:                                 # the push was down at shutdown
+            continue
         try:
             p.terminate()
         except OSError:
@@ -440,7 +443,9 @@ def main():
     threading.Thread(target=face_worker, args=(faces, analyzer, faceq, stop, tel), daemon=True).start()
     threading.Thread(target=faces.gate.run, args=(stop,), daemon=True).start()
 
-    pull, push = ffmpeg_pull(cfg), ffmpeg_push(cfg)
+    pull = ffmpeg_pull(cfg)
+    push = Push(lambda on_line: ffmpeg_push(cfg, on_line), cfg["republish"]["mount"], log,
+                count=lambda: tel.count("push_respawns"))
     # titles: (frame idx being read when the title arrived, title). Published when that frame
     # leaves the delay ring, so our mount's title changes with our audio, not ahead of it.
     titles = collections.deque()
@@ -508,7 +513,7 @@ def main():
         threading.Timer(1.0, shutdown).start()        # the browser gets its answer first
         return None
 
-    idx, next_report = 0, time.monotonic() + 60
+    idx, next_report, next_push_check = 0, time.monotonic() + 60, 0.0
     clock = MediaClock(frame_ms / 1000.0)
     tel.attach(analyzer=analyzer, faces=faces, clock=clock)
     control = SyncControl(sync, s["face_offset_ms"], need, log=log)
@@ -538,28 +543,19 @@ def main():
             cur["idx"] = idx
             if len(ring) > delay_frames:
                 j, out = ring.popleft()
-                try:
-                    push.stdin.write(out)
+                # a dead push is respawned by check() below, without stalling this loop (issue #79)
+                if push.write(out):
                     tel.count("frames_out")
                     tel.mark("audio_out")
-                except (BrokenPipeError, OSError) as e:
-                    # v3.3 exited here (exit 0 -> docker restart -> After Hours reconnect). Respawn in place.
-                    log(f"[run] icecast push closed ({type(e).__name__}, ffmpeg rc={push.poll()}); respawning push",
-                        level="warning")
-                    try:
-                        push.kill()
-                    except Exception:
-                        pass
-                    time.sleep(1.0)
-                    push = ffmpeg_push(cfg)
-                    tel.count("push_respawns")
-                    continue
                 faceq.put((clock.at(j, time.monotonic()) + sync["face_offset"], j))
                 while titles and titles[0][0] <= j:
                     _, t = titles.popleft()
                     faces.song_starts.append(j)
                     tel.set_title(t)
                     threading.Thread(target=publish_title, args=(t,), daemon=True).start()
+            if time.monotonic() >= next_push_check:
+                push.check()
+                next_push_check = time.monotonic() + 0.5
             if time.monotonic() > next_report:
                 cs = list(analyzer.compute_s)
                 text, fields = stats_report(analyzer.mode, tel.take_window(), analyzer.backlog_s(),
@@ -576,14 +572,16 @@ def main():
         if reader:
             reader.stop.set()
         analyzer.close()
-        stop_ffmpeg(pull, push)
+        stop_ffmpeg(pull, push.proc)
         try:
             faces.teardown()
         except Exception:
             pass
         log("[run] stopped")
     if RESTART:
-        for p in (pull, push):                        # reaped: the next start is this same process
+        for p in (pull, push.proc):                   # reaped: the next start is this same process
+            if p is None:
+                continue
             try:
                 p.wait(timeout=5)
             except subprocess.TimeoutExpired:
