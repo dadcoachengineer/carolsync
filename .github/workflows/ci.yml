@@ -44,5 +44,5 @@ jobs:
           sleep 3
           docker logs ice
           test "$(docker inspect -f '{{.State.Running}}' ice)" = true
-          docker exec ice sh -c 'ls -l /etc/icecast2 /tmp'
+          docker exec ice sh -c 'ls -l /etc/icecast2/carolsync.xml'
       - run: docker build --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu -t carolsync-sidecar:ci sidecar
