@@ -8,6 +8,11 @@ IcyReader  pulls the upstream with `Icy-MetaData: 1`, strips the metadata blocks
            Reconnects with backoff, like ffmpeg's -reconnect did.
 
 set_title  Icecast 2.4 admin metadata update for an MP3 mount (source credentials are accepted).
+
+decode_title  undo XML character escapes in a title. Icecast 2.4's status-json.xsl returns
+           characters outside Latin-1 as numeric entities (Noël is fine, &#339; is "oe"), and some
+           stations put escapes in StreamTitle itself. Use it on any title read from Icecast before
+           showing it.
 """
 import base64
 import re
@@ -18,6 +23,25 @@ import urllib.parse
 import urllib.request
 
 _TITLE = re.compile(rb"StreamTitle='(.*?)';", re.S)
+_ENTITY = re.compile(r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|amp|lt|gt|quot|apos);")
+_NAMED = {"amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'"}
+
+
+def decode_title(t):
+    """numeric entities and the five XML named ones, each with its semicolon. Not html.unescape:
+    that also expands HTML legacy names without a semicolon ("Tom &notes" -> "Tom \u00acotes")."""
+    if not t or "&" not in t:
+        return t
+
+    def one(m):
+        e = m.group(1)
+        if e[0] != "#":
+            return _NAMED[e]
+        cp = int(e[2:], 16) if e[1] in "xX" else int(e[1:])
+        if cp == 0 or cp > 0x10FFFF or 0xD800 <= cp <= 0xDFFF:
+            return m.group(0)                     # not a character: leave the text alone
+        return chr(cp)
+    return _ENTITY.sub(one, t)
 
 
 def parse_title(block):

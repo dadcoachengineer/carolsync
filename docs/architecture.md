@@ -12,6 +12,7 @@
 | Render | `faces.py` FaceRig | Shape + openness + eyes to an RGB buffer per prop, from the imported face map |
 | Output | `fpp.py` FPPClient | One keep-alive HTTP connection per overlay, all overlays written in parallel with `PUT /api/overlays/model/<name>/data` |
 | Safety | `sidecar.py` Gate | Polls FPP once a second; open only while an allowed playlist plays; fails closed |
+| Telemetry | `telemetry.py` | Thread-safe counters (lifetime totals plus the per-minute `[stats]` window), last audio/FPP activity times, the decoded now-playing title and each prop's current plan; `snapshot()` is the status view |
 
 ## Decisions worth knowing
 

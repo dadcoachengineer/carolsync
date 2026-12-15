@@ -15,7 +15,7 @@ class An:
 
 def run(n, offset, gap=0.02):
     f, q, stop = Faces(), queue.Queue(), threading.Event()
-    st = {"hit": 0, "miss": 0}
+    st = sidecar.Telemetry()
     threading.Thread(target=sidecar.face_worker, args=(f, An(), q, stop, st), daemon=True).start()
     t0 = time.monotonic(); sent = {}
     for i in range(n):                         # producer at frame rate, like the push loop
@@ -35,19 +35,19 @@ def test_every_update_plays_on_time_with_large_offset():
 
 def test_skips_only_when_behind():
     f, q, stop = Faces(), queue.Queue(), threading.Event()
-    st = {"hit": 0, "miss": 0}
+    st = sidecar.Telemetry()
     now = time.monotonic()
     for i in range(50):                                  # 50 updates, all already overdue
         q.put((now - 1 + i * 0.001, i))
     threading.Thread(target=sidecar.face_worker, args=(f, An(), q, stop, st), daemon=True).start()
     time.sleep(0.3); stop.set()
-    assert len(f.at) <= 3 and int(f.at[-1][1]) == 49 and st.get("skip", 0) >= 47
+    assert len(f.at) <= 3 and int(f.at[-1][1]) == 49 and st.window()["skip"] >= 47
 
 
 def test_bursty_arrivals_still_play_every_frame_evenly():
     """frames pushed in 0.5 s bursts (like ICY blocks) must still fire ~every 20 ms, not once per burst."""
     f, q, stop = Faces(), queue.Queue(), threading.Event()
-    st = {"hit": 0, "miss": 0}
+    st = sidecar.Telemetry()
     threading.Thread(target=sidecar.face_worker, args=(f, An(), q, stop, st), daemon=True).start()
     clock = sidecar.MediaClock(0.02)
     j = 0

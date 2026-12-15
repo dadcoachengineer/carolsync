@@ -36,6 +36,7 @@ from faces import FaceRig, load_maps
 from fpp import FPPClient
 from director import Director
 from icy import IcyReader, set_title
+from telemetry import Telemetry
 
 RUN = True
 
@@ -125,8 +126,9 @@ class Gate:
 class Faces:
     """the singing props: one FaceRig per FPP overlay, written through one FPPClient."""
 
-    def __init__(self, cfg):
+    def __init__(self, cfg, telemetry=None):
         f = cfg["fpp"]
+        self.tel = telemetry
         maps = load_maps(cfg["faces"]["maps"])
         self.names = [o["name"] for o in f["overlays"]]
         missing = [n for n in self.names if n not in maps]
@@ -153,11 +155,15 @@ class Faces:
     def show(self, shape, openness, info=None):
         t = time.monotonic() - self.t0
         plan = self.director.step(t, shape, openness, info)    # stateful: runs even while gated
+        if self.tel:
+            self.tel.set_plan(plan, self.director.mode, self.director.who)
         with self.gate.lock:
             if not self.gate.open:
                 return
             self.fpp.write_all({n: rig.render(plan[n][0], plan[n][1], eyes_closed=plan[n][2], outline_k=plan[n][3])
                                 for n, rig in self.rigs.items()})
+            if self.tel:
+                self.tel.mark("fpp_write")
 
     def teardown(self):
         self.fpp.teardown()
@@ -187,6 +193,7 @@ class MediaClock:
 
 
 def face_worker(faces, analyzer, q, stop, stats):
+    """stats: a Telemetry (counts hit, miss, skip)."""
     """in-order scheduler: every (fire_at, idx) is shown at its own fire_at (50 Hz at frame_ms 20).
     An update is skipped only when the NEXT one is already due, i.e. we are behind.
     (v1/v3.0 drained the queue to its newest item after each sleep, so with an offset larger than
@@ -207,7 +214,7 @@ def face_worker(faces, analyzer, q, stop, stats):
         now = time.monotonic()
         while len(pend) > 1 and pend[1][0] <= now:    # behind: skip to the newest due update
             pend.popleft()
-            stats["skip"] = stats.get("skip", 0) + 1
+            stats.count("skip")
         fire_at, idx = pend[0]
         dt = fire_at - now
         if dt > 0:
@@ -216,10 +223,10 @@ def face_worker(faces, analyzer, q, stop, stats):
         pend.popleft()
         r = analyzer.result(idx)
         if r is None:
-            stats["miss"] += 1
+            stats.count("miss")
             r = (last[0], last[1], {**last[2], "onset": False}) if len(last) > 2 else last   # no repeat beat
         else:
-            stats["hit"] += 1
+            stats.count("hit")
         ss = getattr(faces, "song_starts", None)
         if ss and idx >= ss[0]:
             while ss and idx >= ss[0]:
@@ -259,7 +266,8 @@ def main():
     delay_frames = int(s["delay_ms"] / frame_ms)
     face_offset = s["face_offset_ms"] / 1000.0
 
-    faces = Faces(cfg)
+    tel = Telemetry()
+    faces = Faces(cfg, tel)
     analyzer = Analyzer(sr, frame_ms, cfg["analysis"], log=log)
     budget = (s["delay_ms"] + s["face_offset_ms"]) / 1000.0
     need = getattr(analyzer.sep, "latency_s", 0.0)
@@ -271,8 +279,7 @@ def main():
     ring = collections.deque()
     faceq = queue.Queue()
     stop = threading.Event()
-    stats = {"hit": 0, "miss": 0}
-    threading.Thread(target=face_worker, args=(faces, analyzer, faceq, stop, stats), daemon=True).start()
+    threading.Thread(target=face_worker, args=(faces, analyzer, faceq, stop, tel), daemon=True).start()
     threading.Thread(target=faces.gate.run, args=(stop,), daemon=True).start()
 
     pull, push = ffmpeg_pull(cfg), ffmpeg_push(cfg)
@@ -315,6 +322,7 @@ def main():
 
     idx, next_report = 0, time.monotonic() + 60
     clock = MediaClock(frame_ms / 1000.0)
+    tel.attach(analyzer=analyzer, faces=faces, clock=clock)
     try:
         while RUN:
             buf = pull.stdout.read(frame_bytes)
@@ -325,6 +333,8 @@ def main():
                 buf += pull.stdout.read(frame_bytes - len(buf)) or b""
                 if len(buf) < frame_bytes:
                     continue
+            tel.count("frames_in")
+            tel.mark("audio_in")
             stereo = np.frombuffer(buf, "<i2").reshape(-1, 2).astype(np.float32) / 32768.0
             analyzer.feed(idx, stereo)
             ring.append((idx, buf))
@@ -334,6 +344,8 @@ def main():
                 j, out = ring.popleft()
                 try:
                     push.stdin.write(out)
+                    tel.count("frames_out")
+                    tel.mark("audio_out")
                 except (BrokenPipeError, OSError) as e:
                     # v3.3 exited here (exit 0 -> docker restart -> After Hours reconnect). Respawn in place.
                     log(f"[run] icecast push closed ({type(e).__name__}, ffmpeg rc={push.poll()}); respawning push",
@@ -344,19 +356,20 @@ def main():
                         pass
                     time.sleep(1.0)
                     push = ffmpeg_push(cfg)
+                    tel.count("push_respawns")
                     continue
                 faceq.put((clock.at(j, time.monotonic()) + face_offset, j))
                 while titles and titles[0][0] <= j:
                     _, t = titles.popleft()
                     faces.song_starts.append(j)
+                    tel.set_title(t)
                     threading.Thread(target=publish_title, args=(t,), daemon=True).start()
             if time.monotonic() > next_report:
                 cs = list(analyzer.compute_s)
-                text, fields = stats_report(analyzer.mode, stats, analyzer.backlog_s(),
+                text, fields = stats_report(analyzer.mode, tel.take_window(), analyzer.backlog_s(),
                                             float(np.median(cs)) if cs else 0, faces.fpp.errors,
                                             faces.fpp.latency(), faces.gate.open, clock.relocks)
                 log(text, fields=fields)
-                stats["hit"] = stats["miss"] = stats["skip"] = 0
                 next_report = time.monotonic() + 60
     finally:
         stop.set()

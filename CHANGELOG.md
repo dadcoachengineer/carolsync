@@ -14,6 +14,11 @@
 - `LOG_FORMAT=json` writes one JSON object per line (`ts`, `level`, `tag`, `msg`); `[stats]`
   lines carry their numbers as fields, and ffmpeg output and crash tracebacks are wrapped too.
   The default human format is unchanged.
+- Telemetry object behind the `[stats]` line: lifetime counters alongside the per-minute window
+  (fixes counts lost when the window reset raced the face worker), last audio and FPP write
+  times, the now-playing title, and each prop's current plan. Groundwork for /status and /metrics.
+- `icy.decode_title()` decodes XML character escapes in song titles (`&#339;` from Icecast 2.4's
+  status-json); titles CarolSync exposes are decoded.
 
 ## 0.1.0 (2026-12-14): first public release
 
