@@ -53,10 +53,8 @@ follows new lines.
 
 Secrets are replaced by `********` before a line is kept for the page: `ICECAST_SOURCE_PASSWORD`,
 `ICECAST_ADMIN_PASSWORD`, `republish.source_pass` and `CAROLSYNC_TOKEN`, also in URL-encoded form.
-This applies to the web UI only; `docker compose logs` is unchanged.
-
-ffmpeg's own messages appear here only with `LOG_FORMAT=json`. With the default human format they go
-straight to the container's stderr, so read them with `docker compose logs sidecar`.
+ffmpeg's own messages appear here too, and are masked the same way in `docker compose logs` (ffmpeg
+prints the Icecast URL, password included, when it cannot connect).
 
 ## Config editor
 

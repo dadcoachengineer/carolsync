@@ -89,7 +89,11 @@ def test_bad_log_format_falls_back_to_human_with_a_warning():
 def test_child_stderr_passes_through_in_human_mode(capfd):
     logs.setup(env={})
     logs.spawn(CHILD).wait()
-    assert capfd.readouterr().err == "boom\n\nbang\n"
+    err, deadline = "", time.monotonic() + 3
+    while not err.endswith("bang\n") and time.monotonic() < deadline:      # a reader thread writes it
+        time.sleep(0.02)
+        err += capfd.readouterr().err
+    assert err == "boom\n\nbang\n"
 
 
 def test_child_stderr_is_wrapped_in_json_mode():
@@ -149,3 +153,27 @@ def test_stats_golden():
     assert fields == {"mode": "demucs", "hit_pct": 100.0, "updates": 2875, "skipped": 49, "backlog_s": 0.0,
                       "compute_s": 0.21, "fpp_errors": 0, "write_ms_p50": 5, "write_ms_p95": 7,
                       "gate": "open", "relocks": 0}
+
+
+LEAKY = [sys.executable, "-c", "import sys; sys.stderr.write('Error opening output "
+         "icecast://source:not-a-real-pw-for-tests@127.0.0.1:8010/x.mp3: Connection refused\\n')"]
+
+
+@pytest.mark.parametrize("fmt", ["human", "json"])
+def test_child_output_masks_registered_secrets(fmt, capfd):
+    """ffmpeg prints the Icecast URL with the source password when it cannot connect (issue: masked)."""
+    buf = io.StringIO()
+    logs.setup(env={"LOG_FORMAT": fmt}, stream=buf)
+    logs.redact("not-a-real-pw-for-tests")
+    before = logs.tail.seq
+    logs.spawn(LEAKY, stdout=subprocess.DEVNULL).wait()
+    deadline = time.monotonic() + 3
+    while logs.tail.seq == before and time.monotonic() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.05)
+    out = buf.getvalue() + capfd.readouterr().err
+    assert "not-a-real-pw-for-tests" not in out
+    assert "icecast://source:********@127.0.0.1:8010/x.mp3" in out
+    e = logs.tail.since(before)[-1]
+    assert e["tag"] == "ffmpeg" and e["level"] == "warning" and "********" in e["msg"]
+    logs.setup(env={})
