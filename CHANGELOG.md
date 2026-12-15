@@ -14,6 +14,14 @@
   - Save refuses a config with no Icecast password anywhere, as the sidecar would refuse to load it.
   - YAML anchors and aliases are refused, and checks run off the server's event loop, so a small
     nested-alias text can no longer stall the status server.
+- Status server (#24):
+  - The login limit (5 failures per minute per client) could be outrun by many logins sent at
+    once; each attempt is now counted before its body is read.
+  - Request bodies are capped (4 KiB for `/login` and `/api/sync`, 512 KiB for the config API),
+    chunked bodies included, with 413 past the cap.
+  - `/api/` writes need a Content-Type of exactly `application/json` (parameters such as
+    `charset` allowed); a type that only contained that text was accepted.
+  - `PUT /api/sync` with a huge integer answered 500; it now gets the 400 range error.
 
 ## 0.3.0 (2026-12-14): web UI
 

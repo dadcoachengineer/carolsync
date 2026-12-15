@@ -44,6 +44,33 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 OPEN = ("/healthz", "/login")
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 MAX_FAILURES, WINDOW_S = 5, 60.0
+LOGIN_MAX_BYTES = 4096                              # a token is at most a few hundred bytes
+
+
+class TooLarge(Exception):
+    """a request body over its cap."""
+
+
+async def read_capped(request, cap):
+    """the request body, or TooLarge past cap bytes. Checks Content-Length first, then counts while
+    reading, so a chunked body without a length cannot grow without bound either."""
+    try:
+        if int(request.headers.get("content-length") or 0) > cap:
+            raise TooLarge()
+    except ValueError:
+        pass                                        # a bad header: the count below still applies
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > cap:
+            raise TooLarge()
+    return bytes(body)
+
+
+def is_json(request):
+    """True for Content-Type application/json, with or without parameters (charset=...)."""
+    media = request.headers.get("content-type", "").split(";", 1)[0]
+    return media.strip().lower() == "application/json"
 
 
 def token_from_env(env):
@@ -104,7 +131,7 @@ class Guard:
             if origin is not None and urllib.parse.urlsplit(origin).netloc.lower() != \
                     (request.headers.get("host") or "").lower():
                 return JSONResponse({"error": "cross-origin request refused"}, status_code=403)
-            if path.startswith("/api/") and "application/json" not in request.headers.get("content-type", ""):
+            if path.startswith("/api/") and not is_json(request):
                 return JSONResponse({"error": "send Content-Type: application/json"}, status_code=415)
         if path in OPEN or path.startswith("/ui/") or self.authenticated(request):
             return None
@@ -129,15 +156,32 @@ class Guard:
         with self._lock:
             self._recent(client).append(self.clock())
 
+    def attempt(self, client):
+        """(limited, retry_s). Not limited: the attempt is counted as a failure now, in the same lock as
+        the check, so concurrent logins cannot all pass the check before any is counted. A success
+        then clears the count (succeeded)."""
+        with self._lock:
+            q = self._recent(client)
+            if len(q) >= MAX_FAILURES:
+                return True, WINDOW_S - (self.clock() - q[0])
+            q.append(self.clock())
+            return False, 0.0
+
     def succeeded(self, client):
         with self._lock:
             self._failures.pop(client, None)
 
+    def prune(self):
+        """drop clients with no failure left in the window, so the table cannot only grow."""
+        with self._lock:
+            for client in [c for c in self._failures if not self._recent(c)]:
+                del self._failures[client]
+
 
 async def submitted_token(request):
-    """the token from a JSON body {"token": ...} or a form post token=..."""
-    body = await request.body()
-    if "application/json" in request.headers.get("content-type", ""):
+    """the token from a JSON body {"token": ...} or a form post token=... TooLarge past LOGIN_MAX_BYTES."""
+    body = await read_capped(request, LOGIN_MAX_BYTES)
+    if is_json(request):
         try:
             data = json.loads(body or b"{}")
         except ValueError:
@@ -162,17 +206,20 @@ def install(app, guard):
 
     @app.post("/login")
     async def login(request: Request):
-        form = "application/json" not in request.headers.get("content-type", "")
+        form = not is_json(request)
         if not guard.token:
             return JSONResponse({"error": "authentication is off (no CAROLSYNC_TOKEN)"}, status_code=400)
         client = request.client.host if request.client else "?"
-        limited, retry = guard.limited(client)
+        guard.prune()
+        limited, retry = guard.attempt(client)            # counted before the body is read (an await)
         if limited:
             return JSONResponse({"error": "too many failed logins; wait a minute"}, status_code=429,
                                 headers={"Retry-After": str(max(1, int(retry) + 1))})
-        token = await submitted_token(request)
+        try:
+            token = await submitted_token(request)
+        except TooLarge:
+            return JSONResponse({"error": "request too large"}, status_code=413)
         if not token or not hmac.compare_digest(token.encode(), guard.token.encode()):
-            guard.failed(client)
             if form:
                 return RedirectResponse("/login?error=Wrong+token", status_code=303)
             return JSONResponse({"error": "wrong token"}, status_code=401)
@@ -184,7 +231,7 @@ def install(app, guard):
 
     @app.post("/logout")
     def logout(request: Request):
-        form = "application/json" not in request.headers.get("content-type", "")
+        form = not is_json(request)
         resp = RedirectResponse("/login", status_code=303) if form else Response(status_code=204)
         resp.delete_cookie(COOKIE, path="/")
         return resp
