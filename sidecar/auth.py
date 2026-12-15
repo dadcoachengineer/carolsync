@@ -15,6 +15,9 @@ Without a token the server may only listen on localhost (bind_policy), and every
 a localhost Host header. A web page open in your browser therefore cannot reach it, not even through
 DNS rebinding.
 
+The page's static files under /ui/ (the same code as this public repo) load without a token, so the
+login page can use them; the localhost rule above still applies to them.
+
 Always: a request that can change something (anything but GET, HEAD, OPTIONS) that carries an Origin
 header must come from the same origin.
 
@@ -100,7 +103,7 @@ class Guard:
             if origin is not None and urllib.parse.urlsplit(origin).netloc.lower() != \
                     (request.headers.get("host") or "").lower():
                 return JSONResponse({"error": "cross-origin request refused"}, status_code=403)
-        if path in OPEN or self.authenticated(request):
+        if path in OPEN or path.startswith("/ui/") or self.authenticated(request):
             return None
         if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
             return RedirectResponse("/login", status_code=303)
@@ -187,14 +190,9 @@ def install(app, guard):
 LOGIN_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CarolSync: sign in</title>
-<style>
- body{font:16px system-ui,sans-serif;background:#10161c;color:#e6edf3;display:grid;place-items:center;min-height:100vh;margin:0}
- form{background:#18212b;padding:2rem;border-radius:10px;min-width:18rem}
- h1{font-size:1.2rem;margin:0 0 1rem} input,button{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;border-radius:6px}
- input{border:1px solid #33414f;background:#10161c;color:inherit;margin-bottom:.8rem} button{border:0;background:#2f81f7;color:#fff;cursor:pointer}
- .err{color:#ff7b72;min-height:1.2rem;margin:0 0 .5rem}
-</style></head>
-<body><form method="post" action="/login">
+<link rel="icon" href="/ui/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/ui/app.css"></head>
+<body class="login"><form method="post" action="/login">
  <h1>CarolSync</h1>
  <p class="err">{error}</p>
  <label for="token">Access token (CAROLSYNC_TOKEN)</label>

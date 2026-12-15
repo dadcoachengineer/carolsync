@@ -107,7 +107,7 @@ Healthy startup:
 [engine] demucs on cuda, align 1.0s, latency 2.0s
 [run] mode=demucs budget=4.5s separator latency=2.0s + compute
 [run] streaming
-[http] listening on http://127.0.0.1:8020 (/healthz /status /metrics)
+[http] listening on http://127.0.0.1:8020 (web UI, /healthz /status /metrics)
 [stats] mode=demucs hit=100.0% backlog=0.0s compute=0.21s/block updates=2875/min skipped=49 write_ms p50/p95=5/7 gate=open relocks=0
 ```
 
@@ -146,6 +146,14 @@ or `jq`:
 `tag` is the bracketed prefix from the human format (`run`, `config`, `engine`, `fpp`, `icy`,
 `gate`, `face`, `stats`, `ffmpeg`), and `level` is `info`, `warning` or `error`. ffmpeg's own
 messages and crash tracebacks (in `exc`) are wrapped too, so every line parses.
+
+### Web UI
+
+Open `http://127.0.0.1:8020/` on the sidecar host (or an SSH tunnel to it) for a live status page:
+health, the now-playing title, gate, pipeline numbers, and each prop's current mouth shape,
+updated every second. On another machine, set `server.host` and `CAROLSYNC_TOKEN` (see
+[Security notes](#security-notes)); the page then asks for the token once and keeps you signed in for 30 days
+on that browser. Up to 8 browsers can watch at once.
 
 ### Status endpoints
 

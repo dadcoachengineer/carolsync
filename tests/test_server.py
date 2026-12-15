@@ -169,7 +169,7 @@ def test_real_server_thread_serves_and_stops():
     try:
         code, body = get(f"http://127.0.0.1:{srv.port}/healthz")
         assert code == 200 and json.loads(body)["ok"] is True
-        assert msgs == [f"[http] listening on http://127.0.0.1:{srv.port} (/healthz /status /metrics)"]
+        assert msgs == [f"[http] listening on http://127.0.0.1:{srv.port} (web UI, /healthz /status /metrics)"]
     finally:
         srv.stop()
     assert not srv._thread.is_alive()
@@ -189,3 +189,106 @@ def test_port_in_use_is_logged_not_fatal():
     recs = [json.loads(l) for l in buf.getvalue().splitlines()]
     assert any(r["tag"] == "http" and r["level"] == "error" and "address" in r["msg"].lower() for r in recs)
     assert recs[-1]["msg"].startswith("could not start on 127.0.0.1:") and recs[-1]["level"] == "error"
+
+
+# ---- web UI and /events ----
+
+UI = TestClient(make_app(lambda: HEALTHY), base_url="http://127.0.0.1:8020")
+
+
+def test_ui_page_and_assets():
+    r = UI.get("/")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    assert '<script src="/ui/app.js" defer>' in r.text and "<script>" not in r.text
+    js = UI.get("/ui/app.js")
+    assert js.status_code == 200 and "javascript" in js.headers["content-type"]
+    assert "innerHTML" not in js.text                                    # text only, never markup
+    assert UI.get("/ui/app.css").headers["content-type"].startswith("text/css")
+    assert UI.get("/ui/favicon.svg").headers["content-type"].startswith("image/svg+xml")
+    assert UI.get("/ui/../server.py").status_code == 404
+    assert UI.get("/ui/%2e%2e/server.py").status_code == 404
+
+
+def test_image_ships_the_ui():
+    with open(os.path.join(os.path.dirname(__file__), "..", "sidecar", "Dockerfile")) as fh:
+        assert "COPY ui ./ui" in fh.read()
+
+
+def test_security_headers_everywhere():
+    for r in (UI.get("/"), UI.get("/status"), UI.get("/nope"),
+              TestClient(make_app(lambda: HEALTHY), base_url="http://evil.example").get("/status")):
+        csp = r.headers["content-security-policy"]
+        assert "script-src 'self'" in csp and "frame-ancestors 'none'" in csp and "unsafe-inline" not in csp
+        assert r.headers["x-content-type-options"] == "nosniff" and r.headers["x-frame-options"] == "DENY"
+        # no-referrer would make browsers send "Origin: null" on the login form, which the guard refuses
+        assert r.headers["referrer-policy"] == "same-origin"
+
+
+def test_login_page_needs_no_inline_style():
+    import auth
+    assert "<style" not in auth.LOGIN_PAGE and 'href="/ui/app.css"' in auth.LOGIN_PAGE
+
+
+def test_ui_behind_token():
+    c = TestClient(make_app(lambda: HEALTHY, token="ui-test-token-0123456789"), base_url="http://cs.lan:8020")
+    r = c.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/login"
+    assert c.get("/events").status_code == 401
+    assert c.get("/ui/app.css").status_code == 200                      # the login page needs it
+
+
+def test_events_stream():
+    calls = []
+    app = None
+
+    def snapshot():
+        calls.append(1)
+        if len(calls) >= 2:
+            app.state.stopping.set()
+        return HEALTHY if len(calls) == 1 else snap(analysis__alive=False)
+
+    app = make_app(snapshot, interval_s=0.01)
+    with TestClient(app, base_url="http://127.0.0.1:8020").stream("GET", "/events") as r:
+        assert r.headers["content-type"].startswith("text/event-stream")
+        assert r.headers["cache-control"] == "no-cache"
+        body = "".join(r.iter_text())
+    assert body.startswith("retry: 3000\n\n")
+    events = [json.loads(b.split("data: ", 1)[1]) for b in body.split("\n\n") if b.startswith("event: status")]
+    assert len(events) == 2
+    assert events[0]["status"]["now_playing"]["title"] == "Manœuvre" and events[0]["health"]["ok"] is True
+    assert events[0]["auth"] is False
+    assert events[1]["health"]["ok"] is False and events[1]["health"]["checks"]["analyzer"]["ok"] is False
+    assert app.state.streams == 0                                        # released when the stream ends
+
+
+def test_events_viewer_limit():
+    import server
+    app = make_app(lambda: HEALTHY)
+    app.state.streams = server.MAX_STREAMS
+    r = TestClient(app, base_url="http://127.0.0.1:8020").get("/events")
+    assert r.status_code == 503 and "too many live views" in r.json()["error"]
+
+
+def test_stop_ends_open_streams_promptly():
+    import threading
+    import time
+    srv = Server(make_app(lambda: HEALTHY, interval_s=0.05), "127.0.0.1", 0)
+    assert srv.start()
+    got = []
+
+    def watch():
+        with urllib.request.urlopen(f"http://127.0.0.1:{srv.port}/events", timeout=10) as r:
+            for line in r:
+                got.append(line)
+
+    t = threading.Thread(target=watch, daemon=True)
+    t.start()
+    deadline = time.monotonic() + 5
+    while not any(l.startswith(b"event: status") for l in got) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert any(l.startswith(b"event: status") for l in got)
+    t0 = time.monotonic()
+    srv.stop()
+    assert time.monotonic() - t0 < 1.5 and not srv._thread.is_alive()
+    t.join(2)
+    assert not t.is_alive()

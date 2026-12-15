@@ -20,6 +20,7 @@ ENV HF_HOME=/models TORCH_HOME=/models
 RUN python -c "from demucs.pretrained import get_model; get_model('htdemucs')"
 
 COPY *.py ./
+COPY ui ./ui
 RUN chmod -R a+rX /models
 ENV HF_HUB_OFFLINE=1
 ENV CONFIG=/config/config.yaml

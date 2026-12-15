@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CarolSync</title>
+  <link rel="icon" href="/ui/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/ui/app.css">
+  <script src="/ui/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>CarolSync <span id="version" class="muted"></span></h1>
+    <span id="health" class="pill">connecting</span>
+    <span id="conn" class="muted"></span>
+    <form id="signout" method="post" action="/logout" hidden><button type="submit" class="link">Sign out</button></form>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Now playing</h2>
+      <p id="title" class="title">Nothing yet</p>
+      <p id="title-since" class="muted small"></p>
+      <p id="gate" class="muted small"></p>
+    </section>
+
+    <section class="card">
+      <h2>Health</h2>
+      <ul id="checks" class="checks"></ul>
+    </section>
+
+    <section class="card wide">
+      <h2>Pipeline</h2>
+      <dl id="stats" class="stats"></dl>
+    </section>
+
+    <section class="card wide">
+      <h2>Props</h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Prop</th><th>Shape</th><th>Open</th><th>Eyes</th><th>Lit</th></tr></thead>
+          <tbody id="props"><tr><td colspan="5" class="muted">No props yet</td></tr></tbody>
+        </table>
+      </div>
+      <p class="muted small">Singing: <span id="singers">-</span></p>
+    </section>
+  </main>
+</body>
+</html>

@@ -9,6 +9,10 @@
   session cookie from `POST /login` (HttpOnly, SameSite=Strict, derived from the token, so
   changing the token signs everyone out). Failed logins are limited to 5 per minute per client.
   Writes from another origin are refused.
+- Web UI at `/`: health, now playing, gate, pipeline numbers and each prop's shape, live over
+  Server-Sent Events (`/events`, one update per second, at most 8 viewers). A login page when
+  `CAROLSYNC_TOKEN` is set. Strict Content-Security-Policy (no inline script), and all page text
+  is set as text, so a song title cannot inject markup.
 
 ### Changed
 
