@@ -107,7 +107,8 @@ def test_validated_config_drives_the_same_pipeline():
            "faces": {"maps": _demo_maps_file()},
            "fpp": {"host": f"127.0.0.1:{s.server_address[1]}",
                    "overlays": [{"name": m["Name"], "channel_count": m["ChannelCount"],
-                                 "voice": v} for m, v in zip(MODELS, ("high", "low", "low"))]}}
+                                 "voice": v} for m, v in zip(MODELS, ("high", "low", "low"))]},
+           "gate": {"playlists": ["CarolSync"]}}
     model, warnings = cfgmod.validate(raw)
     assert warnings == []
     f = Faces(cfgmod.to_dict(model))

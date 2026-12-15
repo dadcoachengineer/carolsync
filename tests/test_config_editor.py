@@ -28,6 +28,8 @@ fpp:
   host: fpp.example
   overlays:
     - name: CS_Prop1
+gate:
+  playlists: [CarolSync]
 """
 
 

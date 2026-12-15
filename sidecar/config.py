@@ -362,8 +362,12 @@ def _unknown_keys(raw, cls=None, path=""):
     for k, v in raw.items():
         p = f"{path}.{k}" if path else str(k)
         if k not in fields:
-            near = difflib.get_close_matches(str(k), list(fields), n=1, cutoff=0.6)
-            out.append(f"{p}: unknown key, ignored" + (f" (did you mean '{near[0]}'?)" if near else ""))
+            if cls is Colors and str(k).endswith("_rgb"):         # an accent color in an older format
+                hint = " (an accent color? use faces.colors.accents: {<submodel name>: [r, g, b]})"
+            else:
+                near = difflib.get_close_matches(str(k), list(fields), n=1, cutoff=0.6)
+                hint = f" (did you mean '{near[0]}'?)" if near else ""
+            out.append(f"{p}: unknown key, ignored{hint}")
             continue
         sub, is_list = _section_of(fields[k].annotation)
         if sub is None:
@@ -420,7 +424,45 @@ def validate(raw):
         for n in getattr(v, part) or []:
             if n not in names:
                 warnings.append(f"director.voices.{part}: '{n}' is not an overlay in fpp.overlays; ignored")
+    gate = raw.get("gate") if isinstance(raw.get("gate"), dict) else {}
+    if model.gate.enabled and "playlists" not in gate:
+        warnings.append(f"gate.playlists: not set, so the faces run only while an FPP playlist named "
+                        f"{model.gate.playlists[0]!r} plays. Set it to your playlist names")
+    warnings += _voice_split_warnings(model)
     return model, warnings
+
+
+def voice_parts(model_or_cfg):
+    """(low, high) prop names as the director gets them: director.voices.low/high, else the legacy
+    male/female lists, else the overlays tagged voice: low/high. Accepts the model or its dict."""
+    d = model_or_cfg if isinstance(model_or_cfg, dict) else to_dict(model_or_cfg)
+    v = (d.get("director") or {}).get("voices") or {}
+    overlays = d["fpp"]["overlays"]
+    out = []
+    for part, legacy in (("low", "male"), ("high", "female")):
+        given = v.get(part, v.get(legacy))
+        out.append(list(given) if given is not None else [o["name"] for o in overlays if o.get("voice") == part])
+    return tuple(out)
+
+
+def _voice_split_warnings(model):
+    """the director splits low and high voices only with at least one prop of each; otherwise every
+    prop sings every part. Worth a warning when that is probably not what the config meant."""
+    overlays = model.fpp.overlays
+    if model.director.voices.mode != "pitch" or len(overlays) < 2:
+        return []
+    low, high = voice_parts(model)
+    if low and high:
+        return []
+    if all(o.voice == "any" for o in overlays):
+        return []                                  # everyone sings everything, on purpose
+    if not low and not high:
+        return ["fpp.overlays: no overlay has voice: low or voice: high, so every prop sings every part. "
+                "Tag them (voice: low for male leads, voice: high for sopranos and choirs), or voice: any "
+                "to keep everyone singing"]
+    have, missing = ("low", "high") if low else ("high", "low")
+    return [f"fpp.overlays: props are tagged voice: {have} but none voice: {missing}, so the low/high split "
+            f"is off and every prop sings every part. Tag at least one prop voice: {missing}"]
 
 
 def to_dict(model):
@@ -464,6 +506,10 @@ def check_face_maps(model, maps, maps_path="face maps"):
             continue
         need = int(fmap["nodes"]) * 3
         used_accents.update((fmap.get("accents") or {}).keys())
+        for k in sorted(set(fmap) - FACE_KEYS, key=str):
+            hint = (f". A submodel to light goes under \"accents\" (\"accents\": {{\"{k}\": ...}}) with a color in "
+                    f"faces.colors.accents" if isinstance(fmap[k], str) else "")
+            warnings.append(f"{maps_path}: face '{o.name}' has '{k}', which CarolSync does not use; ignored{hint}")
         if o.channel_count is not None and o.channel_count < need:
             errors.append(f"{p}.channel_count: {o.channel_count} is less than the face needs "
                           f"({fmap['nodes']} nodes x 3 = {need}); nodes past channel {o.channel_count} would "
@@ -479,6 +525,9 @@ def check_face_maps(model, maps, maps_path="face maps"):
             warnings.append(f"faces.colors.accents.{name}: no face in {maps_path} has an accent named "
                             f"'{name}'; it will not light")
     return errors, warnings
+
+
+FACE_KEYS = {"xlights_model", "face", "nodes", "outline", "eyes_open", "eyes_closed", "mouth", "accents", "geom"}
 
 
 def _map_problems(fmap):

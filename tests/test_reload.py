@@ -45,7 +45,8 @@ def demo_maps(tmp_path):
 
 def base(tmp_path):
     return {"upstream": {"url": "https://radio.example.com/s.mp3"}, "sync": {"face_offset_ms": 2000},
-            "faces": {"maps": demo_maps(tmp_path)}, "fpp": {"host": "fpp.example", "overlays": [{"name": "CS_Prop1"}]}}
+            "faces": {"maps": demo_maps(tmp_path)}, "fpp": {"host": "fpp.example", "overlays": [{"name": "CS_Prop1"}]},
+            "gate": {"playlists": ["CarolSync"]}}
 
 
 class Rig:

@@ -25,6 +25,7 @@ MINIMAL = {
     "sync": {"face_offset_ms": 2000},
     "faces": {"maps": "face_maps.json"},
     "fpp": {"host": "fpp.example", "overlays": [{"name": "CS_Prop1"}]},
+    "gate": {"playlists": ["CarolSync"]},
 }
 
 
@@ -123,7 +124,9 @@ def test_face_colors_defaults_match_code():
 
 def test_gate_default_playlist_is_carolsync():
     import sidecar
-    assert sidecar.Gate(None, {}).allow == {"CarolSync"} == sidecar.Gate(None, defaults()).allow
+    no_gate = {k: v for k, v in MINIMAL.items() if k != "gate"}
+    filled = cfgmod.to_dict(cfgmod.validate(no_gate)[0])
+    assert sidecar.Gate(None, {}).allow == {"CarolSync"} == sidecar.Gate(None, filled).allow
 
 
 def test_voice_parts_are_left_to_the_overlays():
@@ -216,6 +219,76 @@ def test_voice_names_not_in_overlays_warn():
     assert w == ["director.voices.high: 'Nope' is not an overlay in fpp.overlays; ignored"]
 
 
+def test_unset_gate_playlists_warn_with_the_default_name():
+    no_gate = {k: v for k, v in MINIMAL.items() if k != "gate"}
+    assert cfgmod.validate(no_gate)[1] == [
+        "gate.playlists: not set, so the faces run only while an FPP playlist named 'CarolSync' plays. "
+        "Set it to your playlist names"]
+    assert cfgmod.validate(dict(no_gate, gate={"poll_s": 2}))[1][0].startswith("gate.playlists: not set")
+    assert cfgmod.validate(dict(no_gate, gate={"enabled": False}))[1] == []       # no gate, nothing to name
+
+
+def props(*voices):
+    return dict(MINIMAL, fpp={"host": "h", "overlays": [dict({"name": f"P{i}"}, **({"voice": v} if v else {}))
+                                                       for i, v in enumerate(voices)]})
+
+
+def test_untagged_props_warn_that_everyone_sings_everything():
+    w = cfgmod.validate(props(None, None, None))[1]
+    assert len(w) == 1 and w[0].startswith("fpp.overlays: no overlay has voice: low or voice: high, "
+                                           "so every prop sings every part")
+
+
+def test_one_sided_voice_tags_warn():
+    assert cfgmod.validate(props("low", "low", None))[1] == [
+        "fpp.overlays: props are tagged voice: low but none voice: high, so the low/high split is off and "
+        "every prop sings every part. Tag at least one prop voice: high"]
+    assert "but none voice: low" in cfgmod.validate(props("high", "any"))[1][0]
+
+
+@pytest.mark.parametrize("cfg", [
+    props("low", "high"),                                    # a split
+    props("low", "high", None, "any"),                       # a split, the rest sing everything
+    props("any", "any"),                                     # everyone sings everything, on purpose
+    props(None),                                             # one prop: nothing to split
+    dict(props(None, None), director={"voices": {"mode": "all"}}),
+    dict(props(None, None), director={"voices": {"male": ["P0"], "female": ["P1"]}}),    # legacy names
+    dict(props(None, None), director={"voices": {"low": ["P0"], "high": ["P1"]}}),
+])
+def test_voice_split_configs_that_do_not_warn(cfg):
+    assert cfgmod.validate(cfg)[1] == []
+
+
+def test_voice_parts_resolve_like_the_director():
+    assert cfgmod.voice_parts(cfgmod.validate(props("low", "high", "low"))[0]) == (["P0", "P2"], ["P1"])
+    legacy = dict(props("high", None), director={"voices": {"male": ["P0"], "female": ["P1"]}})
+    assert cfgmod.voice_parts(cfgmod.validate(legacy)[0]) == (["P0"], ["P1"])         # explicit lists win
+    mixed = dict(props("low", "high"), director={"voices": {"high": ["P0"]}})
+    assert cfgmod.voice_parts(cfgmod.validate(mixed)[0]) == (["P0"], ["P0"])
+
+
+def test_sidecar_director_honors_the_legacy_male_female_lists():
+    """the director got an empty low/high from the (absent) tags, which hid director.voices.male/female."""
+    import types
+    import sidecar
+    overlays = [{"name": "P0"}, {"name": "P1"}, {"name": "P2"}]
+    stub = types.SimpleNamespace(overlays=overlays)
+    d = sidecar.Faces._director(stub, {"voices": {"male": ["P1", "P2"], "female": ["P0"]}})
+    assert d.male == ["P1", "P2"] and d.female == ["P0"]
+    tagged = types.SimpleNamespace(overlays=[{"name": "P0", "voice": "high"}, {"name": "P1", "voice": "low"}])
+    d = sidecar.Faces._director(tagged, {})
+    assert d.male == ["P1"] and d.female == ["P0"]
+
+
+def test_old_style_accent_color_points_to_accents():
+    cfg = dict(MINIMAL, faces={"maps": "x", "colors": {"bow_rgb": [200, 0, 6]}})
+    w = cfgmod.validate(cfg)[1]
+    assert w == ["faces.colors.bow_rgb: unknown key, ignored (an accent color? use faces.colors.accents: "
+                 "{<submodel name>: [r, g, b]})"]
+    w = cfgmod.validate(dict(MINIMAL, upstream={"url": "https://r.example/s", "sample_rat": 1}))[1]
+    assert w == ["upstream.sample_rat: unknown key, ignored (did you mean 'sample_rate'?)"]    # others unchanged
+
+
 # ---- files ----
 
 def test_yaml_file_errors(tmp_path):
@@ -244,7 +317,7 @@ def load_errors(tmp_path, overlays, maps, **extra):
 
 def test_maps_ok(tmp_path):
     face = demo_face()                                          # 106 nodes, 318 channels
-    errs, warns = load_errors(tmp_path, [{"name": "A", "channel_count": 318}, {"name": "B", "channel_count": 330}],
+    errs, warns = load_errors(tmp_path, [{"name": "A", "channel_count": 318, "voice": "low"}, {"name": "B", "channel_count": 330, "voice": "high"}],
                               {"A": face, "B": face})
     assert errs == [] and warns == []
 
@@ -263,7 +336,7 @@ def test_channel_count_below_nodes_is_an_error(tmp_path):
 
 def test_overlapping_channels_warn(tmp_path):
     face = demo_face()
-    _, warns = load_errors(tmp_path, [{"name": "A", "start_channel": 1}, {"name": "B", "start_channel": 301}],
+    _, warns = load_errors(tmp_path, [{"name": "A", "start_channel": 1, "voice": "low"}, {"name": "B", "start_channel": 301, "voice": "high"}],
                            {"A": face, "B": face})
     assert warns == ["fpp.overlays[1]: 'B' channels 301-618 overlap 'A' channels 1-318"]
 
@@ -273,6 +346,23 @@ def test_accent_color_without_a_submodel_warns(tmp_path):
     cfg_faces = {"maps": "x", "colors": {"accents": {"Cap": [200, 0, 6], "Bow": [1, 2, 3]}}}
     _, warns = load_errors(tmp_path, [{"name": "A"}], {"A": face}, faces=cfg_faces)
     assert len(warns) == 1 and warns[0].startswith("faces.colors.accents.Bow: no face in")
+
+
+def test_face_map_keys_carolsync_ignores_warn(tmp_path):
+    face = demo_face()
+    face["bow"] = "40-45"                                       # an older map's accent
+    face["notes"] = {"by": "hand"}
+    _, warns = load_errors(tmp_path, [{"name": "A"}], {"A": face})
+    bow = [w for w in warns if "'bow'" in w]
+    assert len(bow) == 1 and bow[0].endswith("face 'A' has 'bow', which CarolSync does not use; ignored. "
+                                             "A submodel to light goes under \"accents\" (\"accents\": "
+                                             "{\"bow\": ...}) with a color in faces.colors.accents")
+    assert any(w.endswith("face 'A' has 'notes', which CarolSync does not use; ignored") for w in warns)
+
+
+def test_imported_faces_have_only_known_keys(tmp_path):
+    _, warns = load_errors(tmp_path, [{"name": "A"}], {"A": demo_face()})
+    assert warns == []
 
 
 def test_broken_face_map(tmp_path):

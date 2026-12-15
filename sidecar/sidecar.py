@@ -157,8 +157,8 @@ class Faces:
     def _director(self, director_cfg):
         dcfg = dict(director_cfg or {})
         voices = dict(dcfg.get("voices") or {})
-        voices.setdefault("low", [o["name"] for o in self.overlays if o.get("voice") == "low"])
-        voices.setdefault("high", [o["name"] for o in self.overlays if o.get("voice") == "high"])
+        voices["low"], voices["high"] = cfgmod.voice_parts({"director": {"voices": voices},
+                                                            "fpp": {"overlays": self.overlays}})
         dcfg["voices"] = voices
         return Director([o["name"] for o in self.overlays], dcfg)
 
