@@ -436,6 +436,78 @@ function render(msg) {
   renderStats(s);
   renderProps(s);
   if (msg.sync) showSync(msg.sync);
+  if (msg.pairing) renderPairing(msg.pairing);
+}
+
+// ---- connected apps: allow or deny a pairing request, remove a device (pairing.py) ----
+
+const pairShown = { asks: null, devices: null };
+
+async function pairCall(url, body) {
+  const r = await fetch(url, {
+    method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body),
+  });
+  if (r.status === 401) { window.location.assign("/login"); throw new Error("signed out"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `failed (${r.status})`);
+  return data;
+}
+
+function renderPairing(p) {
+  const asks = p.pending || [], devices = p.devices || [];
+  const askKey = asks.map((a) => a.id).join(",");
+  if (askKey !== pairShown.asks) {                 // rebuilt only when the requests change, not every second
+    pairShown.asks = askKey;
+    const box = $("pair-requests");
+    box.hidden = !asks.length;
+    box.replaceChildren(...asks.map((a) => {
+      const form = el("form", null, "row");
+      const text = el("p");
+      text.append(el("strong", a.name), " wants to connect.", el("br"),
+        el("span", `Asked from ${a.from}. Type the code it shows to allow it.`, "muted small"));
+      const code = el("input");
+      code.type = "text"; code.inputMode = "numeric"; code.maxLength = 4; code.autocomplete = "off";
+      code.className = "pair-code"; code.placeholder = "0000";
+      code.setAttribute("aria-label", `Code shown by ${a.name}`);
+      const err = el("p", "", "err small");
+      const allow = el("button", "Allow", "primary");
+      allow.type = "submit";
+      const deny = el("button", "Deny");
+      deny.type = "button";
+      const decide = async (yes) => {
+        form.querySelectorAll("button, input").forEach((x) => { x.disabled = true; });
+        try {
+          await pairCall("/api/pair/decide", { id: a.id, allow: yes, code: code.value });
+          text.textContent = yes ? `Allowed ${a.name}.` : `Denied ${a.name}.`;
+        } catch (e) {
+          err.textContent = e.message;
+          form.querySelectorAll("button, input").forEach((x) => { x.disabled = false; });
+        }
+      };
+      form.addEventListener("submit", (ev) => { ev.preventDefault(); decide(true); });
+      deny.addEventListener("click", () => decide(false));
+      form.append(text, code, allow, deny, err);
+      return form;
+    }));
+  }
+  const devKey = devices.map((d) => d.id).join(",");
+  if (devKey !== pairShown.devices) {
+    pairShown.devices = devKey;
+    $("pair-card").hidden = false;
+    const ul = $("pair-devices");
+    ul.replaceChildren(...(devices.length ? devices.map((d) => {
+      const li = el("li", null, "row");
+      const since = d.created ? `connected ${new Date(d.created * 1000).toLocaleDateString()}` : "";
+      const rm = el("button", "Remove");
+      rm.type = "button";
+      rm.addEventListener("click", async () => {
+        if (!window.confirm(`Remove ${d.name}? It will need to connect again.`)) return;
+        try { await pairCall("/api/pair/remove", { id: d.id }); } catch (e) { li.append(el("span", e.message, "err small")); }
+      });
+      li.append(el("span", d.name, "name"), el("span", since, "muted small"), rm);
+      return li;
+    }) : [el("li", "None yet.", "muted")]));
+  }
 }
 
 function connect() {

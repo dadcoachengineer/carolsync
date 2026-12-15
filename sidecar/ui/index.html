@@ -19,6 +19,8 @@
   </header>
 
   <main>
+    <section id="pair-requests" class="card wide pair-ask" hidden aria-live="polite"></section>
+
     <section class="card">
       <h2>Now playing</h2>
       <p id="title" class="title">Nothing yet</p>
@@ -85,6 +87,14 @@
         <span id="log-count" class="muted small"></span>
       </div>
       <div id="log" class="log" role="log" tabindex="0" aria-label="Recent log lines"></div>
+    </section>
+
+    <section id="pair-card" class="card wide" hidden>
+      <h2>Connected apps <span class="tip" tabindex="0" role="note" aria-label="Help: connected apps"
+        data-tip="Apps you allowed to talk to CarolSync, such as the FPP plugin. Each has its own key; Remove takes it away without changing your access code.">?</span></h2>
+      <ul id="pair-devices" class="devices"></ul>
+      <p class="muted small">To connect the FPP plugin, in FPP open Content Setup &gt; CarolSync and press Connect.
+        A request then shows at the top of this page; type the code the plugin shows to allow it.</p>
     </section>
 
     <section class="card wide">
