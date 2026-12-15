@@ -149,6 +149,41 @@ def test_find_fpp_scans_names_and_subnet_once_per_system():
     assert found == [{"host": "fpp.local", "name": "fpp-test", "version": "9.1"}]   # HOST is the same uuid
 
 
+# a routing table as /proc/net/route prints it: the default route, a /22 LAN and a /24 inside it
+ROUTES = """Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT
+eth0\t00000000\t010010AC\t0003\t0\t0\t0\t00000000\t0\t0\t0
+eth0\t000010AC\t00000000\t0001\t0\t0\t0\t00FCFFFF\t0\t0\t0
+eth1\t000A10AC\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
+"""
+
+
+def test_local_subnets_uses_the_real_prefix_up_to_a_22(tmp_path):
+    import ipaddress
+    routes = tmp_path / "route"
+    routes.write_text(ROUTES)                                   # 172.16.0.0/22 and 172.16.10.0/24
+    assert sw.local_subnets(str(routes), ip="172.16.2.7") == [ipaddress.ip_network("172.16.0.0/22")]
+    assert sw.local_subnets(str(routes), ip="172.16.10.9") == [ipaddress.ip_network("172.16.10.0/24")]
+    routes.write_text(ROUTES.replace("00FCFFFF", "0000FFFF"))   # a /16: still only a /22 is asked
+    assert sw.local_subnets(str(routes), ip="172.16.2.7") == [ipaddress.ip_network("172.16.0.0/22")]
+    assert sw.local_subnets(str(tmp_path / "none"), ip="172.16.2.7") == [ipaddress.ip_network("172.16.2.0/24")]
+    routes.write_text(ROUTES + "eth2\t070210AC\t00000000\t0005\t0\t0\t0\tFFFFFFFF\t0\t0\t0\n")
+    assert sw.local_subnets(str(routes), ip="172.16.2.7") == [ipaddress.ip_network("172.16.2.0/24")]   # a /32 link
+    assert sw.local_subnets(str(routes), ip="8.8.8.8") == []              # a public address: nothing to scan
+
+
+def test_searched_names_what_find_asks():
+    import ipaddress
+    assert sw.searched([ipaddress.ip_network("192.0.2.0/24")]) == "fpp.local, fpp and 192.0.2.0/24"
+    assert sw.searched([]) == "fpp.local and fpp"
+
+
+def test_wizard_find_says_what_it_searched(monkeypatch, tmp_path):
+    import ipaddress
+    monkeypatch.setattr(sw, "local_subnets", lambda: [ipaddress.ip_network("192.0.2.0/30")])
+    w = sw.Wizard(str(tmp_path / "config.yaml"), "code", get=fpp_api(down=(HOST, "fpp.local", "fpp")))
+    assert w.find() == {"found": [], "searched": "fpp.local, fpp and 192.0.2.0/30"}
+
+
 def test_find_fpp_with_nothing_there():
     assert sw.find_fpp(get=fpp_api(down=(HOST, "fpp.local")), subnets=[]) == []
 
@@ -228,7 +263,7 @@ def test_build_writes_only_what_the_wizard_asked():
                                                       "voice": "low"}]}
     assert cfg["gate"] == {"enabled": True, "playlists": ["Radio"]} and cfg["sync"] == {"face_offset_ms": 2000}
     assert cfg["analysis"] == {"mode": "midside"} and cfg["faces"] == {"maps": "/config/face_maps.json"}
-    assert cfg["server"]["host"] == "0.0.0.0"
+    assert cfg["server"] == {"host": "0.0.0.0"}               # the port is .env's (issue #48)
     assert set(maps) == {DEMO}
     assert yaml.safe_load(built(answers(), gpu=True)[0])["analysis"]["mode"] == "demucs"
 
@@ -533,3 +568,31 @@ def test_setup_logs_the_address_but_never_a_code(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         sidecar.run_setup(path)
     assert made["token"] == first and "[setup] sign in with the web password you chose" in seen
+
+
+def test_wizard_tells_the_page_the_stream_port(tmp_path):
+    w = sw.Wizard(str(tmp_path / "config.yaml"), "code", gpu=False, env={"CAROLSYNC_STREAM_PORT": "8011"})
+    assert w.state()["stream_port"] == 8011
+    assert sw.Wizard(str(tmp_path / "config.yaml"), "code", gpu=False, env={}).state()["stream_port"] == 8010
+
+
+def test_setup_mode_listens_on_carolsync_port(monkeypatch, tmp_path):
+    import server
+    import sidecar
+    ports = []
+
+    class FakeServer:
+        def __init__(self, app, host, port, log=None):
+            ports.append(port)
+
+        def start(self):
+            return False                                  # stop run_setup right there
+    monkeypatch.setattr(sidecar, "log", lambda m, level=None, **k: None)
+    monkeypatch.setattr(server, "Server", FakeServer)
+    monkeypatch.setenv("CAROLSYNC_SETUP_HOST", "127.0.0.1")
+    monkeypatch.delenv("CAROLSYNC_SETUP_PORT", raising=False)
+    monkeypatch.setenv("CAROLSYNC_PORT", "8030")
+    sidecar.run_setup(str(tmp_path / "config.yaml"))
+    monkeypatch.setenv("CAROLSYNC_SETUP_PORT", "8040")
+    sidecar.run_setup(str(tmp_path / "config.yaml"))
+    assert ports == [8030, 8040]

@@ -223,3 +223,26 @@ def test_unknown_key_is_warned_not_reported_as_restart_required(tmp_path):
     r.edit(sync={"face_offset_ms": 2100})                     # a later live edit is not held up by it
     assert r.applied[-1][1] == ["sync.face_offset_ms"]
     assert not any("restart required" in m for _, m in r.logs)
+
+
+def test_restart_stops_the_push_at_once():
+    """issue #61: a child that ignores SIGTERM while it waits on stdin, as ffmpeg does, stops as soon
+    as its stdin closes, so Restart now doesn't wait out the 5 s timeout."""
+    import signal
+    import subprocess
+    import sidecar
+    child = [sys.executable, "-c", "import signal, sys; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+             "sys.stdout.write('ready\\n'); sys.stdout.flush(); sys.stdin.buffer.read()"]
+    push = subprocess.Popen(child, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    pull = subprocess.Popen(child, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        assert push.stdout.readline() == b"ready\n" and pull.stdout.readline() == b"ready\n"
+        pull.kill()                                       # shutdown() kills pull before this runs
+        t = time.monotonic()
+        sidecar.stop_ffmpeg(pull, push)
+        assert push.wait(timeout=2) == 0 and time.monotonic() - t < 1.5
+        assert pull.wait(timeout=2) == -signal.SIGKILL
+    finally:
+        for p in (push, pull):
+            if p.poll() is None:
+                p.kill()

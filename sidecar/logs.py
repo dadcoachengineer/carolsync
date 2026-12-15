@@ -235,7 +235,7 @@ def _excepthook(exc_type, exc, tb, thread=None):
 def spawn(args, tag="ffmpeg", **kw):
     """subprocess.Popen with the child's stderr read line by line: written to ours as printed, secrets
     masked (human), or wrapped as warnings under [tag] (json; ffmpeg runs at -loglevel warning, so
-    every line is one). Either way each line also reaches the web UI's tail."""
+    nearly every line is one; _FFMPEG_INFO lists the ones that are only info). Either way each line also reaches the web UI's tail."""
     r, w = os.pipe()
     try:
         p = subprocess.Popen(args, stderr=w, **kw)
@@ -248,17 +248,23 @@ def spawn(args, tag="ffmpeg", **kw):
     return p
 
 
+# ffmpeg lines that say what it assumed, not that anything is wrong: info, not warning (issue #59)
+_FFMPEG_INFO = ("Guessed Channel Layout",)
+
+
 def _pump(fd, tag):
     json_mode = _format == "json"
     with os.fdopen(fd, "rb") as fh:
         for raw in fh:
             text = raw.decode(errors="replace")
             line = text.rstrip()
+            info = any(m in line for m in _FFMPEG_INFO)
             if json_mode:
                 if line:
-                    log(f"[{tag}] {tail.mask(line)}", level="warning")
+                    log(f"[{tag}] {tail.mask(line)}", level="info" if info else "warning")
                 continue
             sys.stderr.write(tail.mask(text))
             sys.stderr.flush()
             if line:
-                tail.handle(logging.LogRecord("ffmpeg", logging.WARNING, __file__, 0, f"[{tag}] {line}", None, None))
+                tail.handle(logging.LogRecord("ffmpeg", logging.INFO if info else logging.WARNING, __file__, 0,
+                                              f"[{tag}] {line}", None, None))

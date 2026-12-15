@@ -1,7 +1,8 @@
 # Web UI
 
 The sidecar serves a single page at `/` on the status server (`server.host:server.port`, default
-`127.0.0.1:8020`).
+`127.0.0.1:8020`). To use another port, set `CAROLSYNC_PORT` in `.env` (and `CAROLSYNC_STREAM_PORT`
+for the stream's 8010), then `docker compose up -d`.
 
 ## First run: the setup wizard
 

@@ -162,6 +162,19 @@ def test_unknown_keys_pass_through():
     assert warnings == ["analysis.future_knob: unknown key, ignored"]
 
 
+def test_no_exposed_warning_when_the_token_is_there(tmp_path):
+    path = tmp_path / "config.yaml"
+    raw = dict(MINIMAL, server={"host": "0.0.0.0"})
+    exposed = lambda w: [x for x in w if "listens beyond this machine" in x]          # noqa: E731
+    assert len(exposed(cfgmod.review(raw, str(path), check_maps=False, env={})[2])) == 1
+    assert exposed(cfgmod.review(raw, str(path), check_maps=False, env={"CAROLSYNC_TOKEN": "t" * 16})[2]) == []
+    assert len(exposed(cfgmod.review(raw, str(path), check_maps=False, env={"CAROLSYNC_TOKEN": "short"})[2])) == 1
+    (tmp_path / "token").write_text("w" * 32 + "\n")
+    assert exposed(cfgmod.review(raw, str(path), check_maps=False, env={})[2]) == []
+    short = {"CAROLSYNC_TOKEN": "short"}                  # it wins over the file, and won't start: keep warning
+    assert len(exposed(cfgmod.review(raw, str(path), check_maps=False, env=short)[2])) == 1
+
+
 def test_server_section():
     d = defaults()["server"]
     assert d == {"enabled": True, "host": "127.0.0.1", "port": 8020, "stale_s": 5.0}
@@ -426,3 +439,20 @@ def test_sidecar_exits_2_on_config_errors(tmp_path, monkeypatch, capsys):
     assert e.value.code == 2
     err = capsys.readouterr().err
     assert "[config] error: sync.face_offset_ms: required, not set" in err
+
+
+def test_ports_default_from_env(monkeypatch):
+    monkeypatch.delenv("CAROLSYNC_PORT", raising=False)
+    monkeypatch.delenv("CAROLSYNC_STREAM_PORT", raising=False)
+    m, w = cfgmod.validate(MINIMAL)
+    assert (m.server.port, m.republish.icecast_port) == (8020, 8010) and w == []
+    monkeypatch.setenv("CAROLSYNC_PORT", "8030")
+    monkeypatch.setenv("CAROLSYNC_STREAM_PORT", "8011")
+    m, w = cfgmod.validate(MINIMAL)
+    assert (m.server.port, m.republish.icecast_port) == (8030, 8011) and w == []
+    m, _ = cfgmod.validate(dict(MINIMAL, server={"port": 8050}, republish={"icecast_port": 8060}))
+    assert (m.server.port, m.republish.icecast_port) == (8050, 8060)              # config.yaml wins
+    for bad in ("80x", "\u00b2", "70000", "0"):
+        monkeypatch.setenv("CAROLSYNC_PORT", bad)
+        m, w = cfgmod.validate(MINIMAL)
+        assert m.server.port == 8020 and w == [f"CAROLSYNC_PORT={bad!r} in .env isn't a port number (1 to 65535); using 8020"]

@@ -94,9 +94,34 @@ class Upstream(Section):
         return v
 
 
+PORT_ENV = {"CAROLSYNC_PORT": 8020, "CAROLSYNC_STREAM_PORT": 8010}   # .env: the web page's and the stream's
+
+
+def env_port(name, env=None):
+    """the port .env sets for name (compose.yaml passes it in), else its default. A value that isn't a
+    port is ignored here; port_warnings says so."""
+    text = ((os.environ if env is None else env).get(name) or "").strip()
+    return int(text) if _is_port(text) else PORT_ENV[name]
+
+
+def _is_port(text):
+    return text.isascii() and text.isdecimal() and 1 <= int(text) <= 65535
+
+
+def port_warnings(env=None):
+    """a warning for each port in .env that isn't one, as env_port ignores it."""
+    env = os.environ if env is None else env
+    out = []
+    for name, default in PORT_ENV.items():
+        text = (env.get(name) or "").strip()
+        if text and not _is_port(text):
+            out.append(f"{name}={text!r} in .env isn't a port number (1 to 65535); using {default}")
+    return out
+
+
 class Republish(Section):
     icecast_host: str = "127.0.0.1"
-    icecast_port: Annotated[int, Field(ge=1, le=65535)] = 8010
+    icecast_port: Annotated[int, Field(ge=1, le=65535, default_factory=lambda: env_port("CAROLSYNC_STREAM_PORT"))]
     mount: str = "/carolsync.mp3"
     source_user: str = "source"
     source_pass: Optional[str] = None      # ICECAST_SOURCE_PASSWORD from the environment wins
@@ -272,7 +297,7 @@ class FPP(Section):
 class ServerSection(Section):
     enabled: bool = True
     host: Annotated[str, Field(min_length=1)] = "127.0.0.1"
-    port: Annotated[int, Field(ge=0, le=65535)] = 8020
+    port: Annotated[int, Field(ge=0, le=65535, default_factory=lambda: env_port("CAROLSYNC_PORT"))]
     stale_s: Pos = 5.0                   # /healthz: audio and FPP writes older than this are unhealthy
 
 
@@ -422,7 +447,7 @@ def parse_yaml(text, path):
 
 def validate(raw):
     """raw dict -> (Config, warnings). Raises ConfigError on schema errors."""
-    warnings = _unknown_keys(raw)
+    warnings = _unknown_keys(raw) + port_warnings()
     try:
         model = Config.model_validate(raw)
     except ValidationError as e:
@@ -573,6 +598,29 @@ def _map_problems(fmap):
     return out
 
 
+EXPOSED = "server.host: "                         # the warning validate() gives for a non-localhost host
+MIN_TOKEN = 16                                    # as auth.MIN_TOKEN; auth imports FastAPI, check.py shouldn't
+
+
+def _token_is_set(config_file, env):
+    """CAROLSYNC_TOKEN, or the token file the setup wizard writes next to config.yaml, long enough to use."""
+    t = (env.get("CAROLSYNC_TOKEN") or "").strip()   # set, it is the token even if too short (auth.load_token)
+    if not t:
+        try:
+            with open(os.path.join(os.path.dirname(os.path.abspath(config_file)), "token")) as fh:
+                t = fh.read().strip()
+        except OSError:
+            t = ""
+    return len(t) >= MIN_TOKEN
+
+
+def _drop_exposed(warnings, config_file, env):
+    """no warning about listening beyond this machine when the token it asks for is there (issue #58)."""
+    if env is None or not _token_is_set(config_file, env):
+        return warnings
+    return [w for w in warnings if not (w.startswith(EXPOSED) and "listens beyond this machine" in w)]
+
+
 def review(raw, config_file, maps=None, check_maps=True, env=os.environ):
     """everything check.py reports for a raw config dict: (model or None, errors, warnings, notes).
     faces.maps usually holds the container path; when it does not exist here, the file of the same
@@ -580,6 +628,7 @@ def review(raw, config_file, maps=None, check_maps=True, env=os.environ):
     notes, warnings, errors, model = [], [], [], None
     try:
         model, warnings = validate(raw)
+        warnings = _drop_exposed(warnings, config_file, env)
         if check_maps:
             mp = maps or model.faces.maps
             if not maps and not os.path.exists(mp):
@@ -603,6 +652,7 @@ def load(path, maps_path=None, check_maps=True, env=None):
     """read, validate and cross-check config.yaml. env: the process environment, given only when
     starting the pipeline (it then requires an Icecast source password)."""
     model, warnings = validate(read_yaml(path))
+    warnings = _drop_exposed(warnings, path, env)
     errors = []
     if check_maps:
         mp = maps_path or model.faces.maps

@@ -8,7 +8,7 @@ services:
     image: carolsync-icecast:latest
     restart: unless-stopped
     ports:
-      - "8010:8000"
+      - "${CAROLSYNC_STREAM_PORT:-8010}:8000"   # the stream FPP plays; set the port in .env
     environment:
       ICECAST_SOURCE_PASSWORD: ${ICECAST_SOURCE_PASSWORD:?set in .env}
       ICECAST_RELAY_PASSWORD: ${ICECAST_SOURCE_PASSWORD}
@@ -22,7 +22,7 @@ services:
     image: carolsync-sidecar:latest
     restart: unless-stopped
     depends_on: [icecast]
-    network_mode: host                 # reaches FPP on your LAN and Icecast on 127.0.0.1:8010
+    network_mode: host                 # reaches FPP on your LAN and Icecast on 127.0.0.1:<stream port>
     volumes:
       - ./config:/config               # config.yaml + face_maps.json; the wizard and editor save here only if uid 10001 may write (docs/web-ui.md)
     environment:
@@ -30,8 +30,10 @@ services:
       ICECAST_SOURCE_PASSWORD: ${ICECAST_SOURCE_PASSWORD}
       LOG_FORMAT: ${LOG_FORMAT:-human}   # json: one JSON object per line
       CAROLSYNC_TOKEN: ${CAROLSYNC_TOKEN:-}   # see .env.example; empty = localhost only
+      CAROLSYNC_PORT: ${CAROLSYNC_PORT:-8020}                 # the web page (server.port's default)
+      CAROLSYNC_STREAM_PORT: ${CAROLSYNC_STREAM_PORT:-8010}   # where it sends the stream (republish.icecast_port's default)
     healthcheck:                       # /healthz: audio flowing, analyzer alive, FPP writes fresh (or gate closed)
-      # port must match server.port in config.yaml; remove this block if server.enabled is false.
+      # asks server.port (or CAROLSYNC_PORT); remove this block if server.enabled is false.
       # Waiting for the setup wizard counts as healthy (healthcheck.py).
       test: ["CMD", "python", "healthcheck.py"]
       interval: 30s

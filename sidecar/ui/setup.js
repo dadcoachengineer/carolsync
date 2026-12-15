@@ -66,8 +66,11 @@ document.addEventListener("click", (e) => {
 
 // ---- welcome ----
 
+let streamPort = 8010;                             // CAROLSYNC_STREAM_PORT, from /api/setup
+
 api("/api/setup").then((s) => {
   $("version").textContent = s.version;
+  streamPort = s.stream_port || streamPort;
   $("welcome-gpu").textContent = s.gpu
     ? "A graphics card was found: CarolSync will use it to pick out the singing voice."
     : "No graphics card found: CarolSync will use its lighter voice finder, which works best when the vocals are centered in the mix. You can switch later.";
@@ -123,6 +126,11 @@ async function useFpp(host) {
 
 $("fpp-use").addEventListener("click", () => { const h = $("fpp-host").value.trim(); if (h) useFpp(h); });
 $("fpp-host").addEventListener("keydown", (e) => { if (e.key === "Enter") $("fpp-use").click(); });
+function notFound(searched) {                     // Find FPP came back empty: say where it looked
+  return `No FPP answered${searched ? ` at ${searched}` : ""}. If FPP is on another network, or has another name, `
+    + "type its address";
+}
+
 $("fpp-find").addEventListener("click", async () => {
   const list = $("fpp-found");
   list.replaceChildren();
@@ -130,7 +138,7 @@ $("fpp-find").addEventListener("click", async () => {
   say($("fpp-finding"), "Looking on this network (up to a minute)...", "muted");
   try {
     const r = await api("/api/setup/fpp/find", {});
-    say($("fpp-finding"), r.found.length ? "Found:" : "No FPP answered. Type its address below.", r.found.length ? "muted" : "warn");
+    say($("fpp-finding"), r.found.length ? "Found:" : notFound(r.searched) + " below.", r.found.length ? "muted" : "warn");
     for (const f of r.found) {
       const li = el("li");
       const b = el("button", `${f.name}`);
@@ -411,7 +419,7 @@ function usedAccents() {                           // only the accents of props 
 
 function nextSteps() {                             // what FPP needs, which the wizard doesn't change
   const box = el("div");
-  const stream = `http://${window.location.hostname}:8010/carolsync.mp3`;
+  const stream = `http://${window.location.hostname}:${streamPort}/carolsync.mp3`;
   box.append(el("strong", "Then, in FPP:"));
   const ol = el("ol");
   const li1 = el("li", "In the After Hours plugin, set the stream to ");

@@ -39,10 +39,13 @@ case "$*" in
 esac
 """)
     fake(bindir, "sudo", f'echo "sudo $*" >> {calls}\n')
+    fake(bindir, "ss", 'case "$*" in *":${FAKE_TAKEN:-none} "*|*":${FAKE_TAKEN:-none}") echo "LISTEN 0 0 *:$FAKE_TAKEN *:*" ;; esac\n')
     fake(bindir, "sleep", "")
 
-    def run(gpu=False, runtime=True, info_err=None):
+    def run(gpu=False, runtime=True, info_err=None, taken=None, extra_env=None):
         env = {"PATH": f"{bindir}:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(tmp_path)}
+        if taken:
+            env["FAKE_TAKEN"] = str(taken)
         if gpu:
             fake(bindir, "nvidia-smi", 'echo "GPU 0: Fake"\n')
             if runtime:
@@ -152,3 +155,36 @@ def test_a_hand_written_override_is_kept(box):
     (work / "compose.override.yaml").write_text("services: {}\n")
     run(gpu=True)
     assert (work / "compose.override.yaml").read_text() == "services: {}\n"
+
+
+def test_a_taken_port_stops_before_starting(box):
+    work, run = box
+    r, calls = run(taken=8010)
+    assert r.returncode == 1
+    assert "Port 8010 (the stream) is already in use" in r.stdout and "CAROLSYNC_STREAM_PORT" in r.stdout
+    assert "docker compose up -d --build" not in calls
+
+
+def test_ports_from_env(box):
+    work, run = box
+    run()                                                   # makes .env
+    with open(work / ".env", "a") as fh:
+        fh.write("CAROLSYNC_PORT=8030\n")
+    r, calls = run(taken=8020)                              # 8020 is someone else's: fine now
+    assert r.returncode == 0, r.stdout + r.stderr
+    (work / "config").mkdir(exist_ok=True)
+    (work / "config" / "config.yaml").write_text("# set up\n")
+    r, _ = run()
+    assert "http://<this computer>:8030/" in r.stdout
+    (work / "config" / "config.yaml").write_text("server:\n  host: 0.0.0.0\n  port: 8045   # mine\nfpp:\n  port: 9\n")
+    r, _ = run()
+    assert "http://<this computer>:8045/" in r.stdout                   # config.yaml's server.port wins
+
+
+def test_quoted_port_in_env_is_still_checked(box):
+    work, run = box
+    run()
+    with open(work / ".env", "a") as fh:
+        fh.write('CAROLSYNC_STREAM_PORT="8011" \n')
+    r, calls = run(taken=8011)
+    assert r.returncode == 1 and "Port 8011 (the stream) is already in use" in r.stdout

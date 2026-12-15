@@ -111,10 +111,10 @@ def _get(d, section, key):
 
 
 class Connections:
-    def __init__(self, editor, find=setup_wizard.find_fpp, info=setup_wizard.fpp_info,
+    def __init__(self, editor, find=None, info=setup_wizard.fpp_info,
                  probe=setup_wizard.probe_stream, log=None, env=os.environ, mqtt_test=ha_mqtt.test_connection):
         """editor: the ConfigEditor (its path, running config, writable check and save)."""
-        self.editor, self.find_fpp, self.fpp_info, self.probe = editor, find, info, probe
+        self.editor, self.find_fpp, self.fpp_info, self.probe = editor, find or self._find, info, probe
         self.log = log or (lambda m, **k: None)
         self.env, self.mqtt_test = env, mqtt_test
         self.started = time.time()                    # a password saved after this isn't in use yet
@@ -250,7 +250,12 @@ class Connections:
                 "missing_playlists": [p for p in playlists if p not in info["playlists"]]}
 
     def find(self):
-        return {"found": self.find_fpp()}
+        return self.find_fpp()
+
+    @staticmethod
+    def _find():
+        subnets = setup_wizard.local_subnets()
+        return {"found": setup_wizard.find_fpp(subnets=subnets), "searched": setup_wizard.searched(subnets)}
 
     def save(self, name, value, base):
         if name not in FIELDS:
