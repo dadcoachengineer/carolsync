@@ -171,7 +171,9 @@ All knobs live in `config/config.yaml`; apply with `docker compose restart sidec
 - Pitch-based voice split can't tell a tenor duet from a single tenor; everyone sings both.
 - One stream, one host, up to a handful of props per instance (tested with three).
 - Icecast 2.4's `status-json.xsl` returns characters outside Latin-1 in song titles as XML
-  entities (`&#339;`); decode them if you display the title elsewhere.
+  entities (`&#339;`). Titles CarolSync shows are decoded; if you read the title from Icecast
+  yourself, decode it the same way (`decode_title` in `sidecar/icy.py`: numeric entities and the
+  five XML names only, not `html.unescape`, which also rewrites text like `&notes`).
 
 ## Roadmap
 

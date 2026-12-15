@@ -119,5 +119,25 @@ def test_validated_config_drives_the_same_pipeline():
     s.shutdown()
 
 
+def test_telemetry_records_the_plan_always_and_writes_only_when_open():
+    from telemetry import Telemetry
+    STATE.update(playlist="", status="idle", up=True)
+    s, _ = setup()
+    tel = Telemetry()
+    cfg = {"fpp": {"host": f"127.0.0.1:{s.server_address[1]}",
+                   "overlays": [{"name": m["Name"], "channel_count": m["ChannelCount"]} for m in MODELS]},
+           "faces": {"maps": _demo_maps_file()}, "gate": {"playlists": ["CarolSync"]}}
+    f = Faces(cfg, tel)
+    tel.attach(faces=f)
+    f.show("AI", 1.0)                                         # gate closed: planned, not written
+    props = tel.snapshot()["props"]
+    assert set(props) == {"CS_Prop1", "CS_Prop2", "CS_Prop3"} and all(p and not p["lit"] for p in props.values())
+    assert tel.age("fpp_write") is None
+    STATE.update(playlist="CarolSync", status="playing"); f.gate.check()
+    f.show("AI", 1.0)
+    assert tel.age("fpp_write") is not None and all(p["lit"] for p in tel.snapshot()["props"].values())
+    s.shutdown()
+
+
 if __name__ == "__main__":
     test_gate_follows_playlist_and_fails_closed(); test_reopen_rewrites_even_if_frame_unchanged(); print("ok")
