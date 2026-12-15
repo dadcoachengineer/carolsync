@@ -38,6 +38,7 @@ from director import Director
 from icy import IcyReader, set_title
 from reload import ConfigWatcher, signature
 from sync_control import SyncControl
+from config_editor import ConfigEditor
 from telemetry import Telemetry
 from version import __version__
 
@@ -298,8 +299,9 @@ def apply_config(new, paths, faces, analyzer, sync, separator_latency, control):
     control.note_config(new, paths)
 
 
-def start_server(cfg, tel, sync=None):
-    """the status server (server.py), or None when disabled or it could not bind. sync: SyncControl."""
+def start_server(cfg, tel, sync=None, editor=None):
+    """the status server (server.py), or None when disabled or it could not bind. sync: SyncControl,
+    editor: ConfigEditor."""
     s = cfg.get("server") or {}
     if not s.get("enabled", True):
         return None
@@ -314,7 +316,8 @@ def start_server(cfg, tel, sync=None):
     if not ok:
         log(f"[http] {reason}. The faces keep running without the status server.", level="error")
         return None
-    srv = Server(make_app(tel.snapshot, s.get("stale_s", 5.0), token, faces=tel.faces_view, sync=sync), host,
+    srv = Server(make_app(tel.snapshot, s.get("stale_s", 5.0), token, faces=tel.faces_view, sync=sync,
+                          editor=editor), host,
                  s.get("port", 8020), log=log)
     if srv.start():
         log(f"[http] access: {'token required (CAROLSYNC_TOKEN)' if token else 'localhost only, no token'}")
@@ -404,10 +407,11 @@ def main():
     clock = MediaClock(frame_ms / 1000.0)
     tel.attach(analyzer=analyzer, faces=faces, clock=clock)
     control = SyncControl(sync, s["face_offset_ms"], need, log=log)
-    http = start_server(cfg, tel, control)
     watcher = ConfigWatcher(cfgmod.config_path(), cfg, log=log,
                             apply=lambda new, paths: apply_config(new, paths, faces, analyzer, sync, need, control),
                             sig=cfg_sig)
+    editor = ConfigEditor(cfgmod.config_path(), running=lambda: watcher.running, log=log)
+    http = start_server(cfg, tel, control, editor)
     threading.Thread(target=watcher.run, args=(stop,), name="config-watch", daemon=True).start()
     try:
         while RUN:

@@ -63,6 +63,22 @@
       </div>
       <p class="muted small">Singing: <span id="singers">-</span></p>
     </section>
+
+    <section class="card wide">
+      <details id="config-card">
+        <summary><h2>Config editor <span class="muted small">config.yaml</span></h2></summary>
+        <p id="cfg-mode" class="muted small"></p>
+        <textarea id="cfg-text" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off"
+                  aria-label="config.yaml"></textarea>
+        <div class="row">
+          <button id="cfg-check" type="button">Check</button>
+          <button id="cfg-save" type="button" class="primary" hidden>Save</button>
+          <button id="cfg-reload" type="button">Reload from disk</button>
+          <span id="cfg-state" class="muted small"></span>
+        </div>
+        <div id="cfg-result" class="result" aria-live="polite"></div>
+      </details>
+    </section>
   </main>
 </body>
 </html>

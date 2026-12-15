@@ -381,9 +381,16 @@ def _unknown_keys(raw, cls=None, path=""):
 def read_yaml(path):
     try:
         with open(path) as fh:
-            raw = yaml.safe_load(fh)
+            text = fh.read()
     except FileNotFoundError:
         raise ConfigError([f"{path}: file not found. Copy config.example.yaml there, or set CONFIG to its path"])
+    return parse_yaml(text, path)
+
+
+def parse_yaml(text, path):
+    """YAML text -> the raw dict, with read_yaml's errors (path names the file in messages)."""
+    try:
+        raw = yaml.safe_load(text)
     except yaml.YAMLError as e:
         mark = getattr(e, "problem_mark", None)
         where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
@@ -501,6 +508,32 @@ def _map_problems(fmap):
         except ValueError:
             out.append(f"has a bad node range in {k}: {r!r}")
     return out
+
+
+def review(raw, config_file, maps=None, check_maps=True, env=os.environ):
+    """everything check.py reports for a raw config dict: (model or None, errors, warnings, notes).
+    faces.maps usually holds the container path; when it does not exist here, the file of the same
+    name next to config_file is checked instead. maps overrides; check_maps=False skips them."""
+    notes, warnings, errors, model = [], [], [], None
+    try:
+        model, warnings = validate(raw)
+        if check_maps:
+            mp = maps or model.faces.maps
+            if not maps and not os.path.exists(mp):
+                local = os.path.join(os.path.dirname(os.path.abspath(config_file)), os.path.basename(mp))
+                if os.path.exists(local):
+                    notes.append(f"faces.maps: {mp} not found here; checked {local} instead")
+                    mp = local
+            e2, w2 = check_face_maps(model, read_maps(mp), mp)
+            errors += e2
+            warnings += w2
+        if not (env.get("ICECAST_SOURCE_PASSWORD") or model.republish.source_pass):
+            warnings.append("republish.source_pass: not set here; the sidecar needs ICECAST_SOURCE_PASSWORD "
+                            "from .env at runtime")
+    except ConfigError as e:
+        errors += e.errors
+        warnings += e.warnings
+    return model, errors, warnings, notes
 
 
 def load(path, maps_path=None, check_maps=True, env=None):

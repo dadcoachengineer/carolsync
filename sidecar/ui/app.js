@@ -253,6 +253,102 @@ function wireSync() {
   $("sync-reset").addEventListener("click", () => sync.state && setOffset(sync.state.config_face_offset_ms));
 }
 
+// ---- config editor: GET/PUT /api/config, POST /api/config/check ----
+
+const cfg = { hash: null, loaded: "", writable: false };
+
+const cfgDirty = () => $("cfg-text").value !== cfg.loaded;
+
+function cfgState() {
+  $("cfg-state").textContent = cfgDirty() ? "Unsaved changes" : "";
+  $("cfg-save").disabled = !cfgDirty();
+}
+
+function list(title, items, cls) {
+  const box = el("div");
+  box.append(el("strong", title, cls));
+  const ul = el("ul");
+  items.forEach((t) => ul.append(el("li", t)));
+  box.append(ul);
+  return box;
+}
+
+function showCheck(r, savedMsg) {
+  const out = [];
+  if (savedMsg) out.push(el("p", savedMsg, "ok"));
+  if (r.errors.length) out.push(list(`${r.errors.length} error(s): not saved`, r.errors, "err"));
+  if (r.warnings.length) out.push(list(`${r.warnings.length} warning(s)`, r.warnings, "warn"));
+  if (r.notes && r.notes.length) out.push(list("Notes", r.notes, "muted"));
+  if (!r.errors.length) {
+    if (r.unchanged) out.push(el("p", "No changes from config.yaml on disk.", "muted"));
+    else if (!savedMsg) out.push(el("p", "No errors.", "ok"));
+    if (r.live.length) out.push(list("Applies live (within about 2 s of saving)", r.live, ""));
+    if (r.restart.length) out.push(list("Needs a restart (docker compose restart sidecar)", r.restart, "warn"));
+  }
+  $("cfg-result").replaceChildren(...out);
+}
+
+async function cfgCall(method, url, body) {
+  const r = await fetch(url, {
+    method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined,
+  });
+  if (r.status === 401) { window.location.assign("/login"); throw new Error("signed out"); }
+  return { status: r.status, body: await r.json() };
+}
+
+function cfgError(msg) { $("cfg-result").replaceChildren(el("p", msg, "err")); }
+
+async function cfgLoad() {
+  if (cfgDirty() && !window.confirm("Discard your unsaved changes and reload config.yaml from disk?")) return;
+  try {
+    const { status, body } = await cfgCall("GET", "/api/config");
+    if (status !== 200) { cfgError(body.error || `failed (${status})`); return; }
+    cfg.hash = body.hash; cfg.loaded = body.text; cfg.writable = body.writable;
+    $("cfg-text").value = body.text;
+    $("cfg-save").hidden = !body.writable;
+    $("cfg-mode").textContent = (body.writable
+      ? `Editing ${body.path}. Save checks first and keeps the previous file as config.yaml.bak.`
+      : `Read-only: ${body.readonly_reason} You can still check edits here, then copy the lines you changed ` +
+        "into config.yaml" + (body.masked ? " (not the whole text: its password line is only a placeholder)." : "."))
+      + (body.masked ? " The Icecast password is hidden; leave its line as is to keep it." : "");
+    $("cfg-result").replaceChildren();
+    cfgState();
+  } catch (e) { if (e.message !== "signed out") cfgError("No connection to the sidecar."); }
+}
+
+async function cfgCheck() {
+  try {
+    const { status, body } = await cfgCall("POST", "/api/config/check", { text: $("cfg-text").value });
+    if (status !== 200) { cfgError(body.error || `failed (${status})`); return; }
+    showCheck(body);
+  } catch (e) { if (e.message !== "signed out") cfgError("No connection to the sidecar."); }
+}
+
+async function cfgSave() {
+  try {
+    const text = $("cfg-text").value;
+    const { status, body } = await cfgCall("PUT", "/api/config", { text, base: cfg.hash });
+    if (status === 200) {
+      if (body.saved) { cfg.hash = body.hash; cfg.loaded = text; }
+      showCheck(body, body.saved ? "Saved. The sidecar applies it within about 2 s." : null);
+      cfgState();
+    } else if (status === 422) {
+      showCheck(body);
+    } else {
+      cfgError(body.error || `failed (${status})`);
+    }
+  } catch (e) { if (e.message !== "signed out") cfgError("No connection to the sidecar; not saved."); }
+}
+
+function wireConfig() {
+  $("config-card").addEventListener("toggle", () => { if ($("config-card").open && cfg.hash === null) cfgLoad(); });
+  $("cfg-text").addEventListener("input", cfgState);
+  $("cfg-check").addEventListener("click", cfgCheck);
+  $("cfg-save").addEventListener("click", cfgSave);
+  $("cfg-reload").addEventListener("click", cfgLoad);
+  window.addEventListener("beforeunload", (e) => { if (cfg.hash !== null && cfgDirty()) e.preventDefault(); });
+}
+
 function render(msg) {
   const s = msg.status;
   $("version").textContent = s.version || "";
@@ -284,4 +380,5 @@ function connect() {
 }
 
 wireSync();
+wireConfig();
 connect();

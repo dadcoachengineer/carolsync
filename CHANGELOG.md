@@ -20,12 +20,21 @@
   at once (0 to 10000 ms), logged as `[sync]`, with the low-budget warning. It is not written to
   config.yaml; the page shows the file's value and the line to copy. The last change wins: editing
   `face_offset_ms` in config.yaml replaces a web value. Writes to `/api/` must be JSON.
+- Config editor in the web UI and `/api/config`: config.yaml as text (comments kept), checked with
+  check.py's checks plus which changes apply live or need a restart. Save refuses errors and
+  edits that raced a change on disk, writes atomically and keeps `config.yaml.bak`; hot reload
+  then applies it. Off unless the config folder is writable (compose mounts it read-only). The
+  Icecast password is masked and never leaves the server.
+- [docs/web-ui.md](docs/web-ui.md): opening the UI, each card, the sync slider, the editor and how
+  to let it save, and the API.
 
 ### Changed
 
 - Without `CAROLSYNC_TOKEN`, the status server answers only requests addressed to localhost, and
   refuses to start on a non-localhost `server.host` (an `[http]` error; the faces keep running).
   A token shorter than 16 characters is refused the same way.
+- `check.py`'s checks moved to `config.review()` so the editor runs the same ones; its output is
+  unchanged.
 
 ## 0.2.0 (2026-12-14): hardening
 

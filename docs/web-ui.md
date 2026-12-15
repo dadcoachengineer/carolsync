@@ -1,0 +1,97 @@
+# Web UI
+
+The sidecar serves a single page at `/` on the status server (`server.host:server.port`, default
+`127.0.0.1:8020`).
+
+## Opening it
+
+- **On the sidecar host:** `http://127.0.0.1:8020/`.
+- **From your laptop, nothing exposed:** `ssh -L 8020:127.0.0.1:8020 you@sidecar-host`, then open
+  `http://127.0.0.1:8020/` locally.
+- **From any machine on your LAN, a phone at the audience position included:** set `server.host`
+  to the host's LAN address (or `0.0.0.0`) and `CAROLSYNC_TOKEN` (16+ characters,
+  `openssl rand -hex 24`) in `.env`, then `docker compose up -d`. The page asks for the token once
+  and keeps that browser signed in for 30 days. Without a token the sidecar refuses to listen
+  beyond localhost. Plain HTTP is fine on your own LAN; put a TLS reverse proxy in front for
+  anything wider.
+
+Up to 8 browsers can have the page open at once.
+
+## What it shows
+
+| Card | Contents |
+|---|---|
+| Now playing | The decoded title, when it started, and the gate (open or closed, and which playlists open it) |
+| Health | The three `/healthz` checks: audio in and out, analyzer, FPP writes |
+| Sync | The running `face_offset_ms`, with a slider and nudge buttons (below) |
+| Pipeline | Mode, hit rate this minute, face updates, skipped, backlog, compute per block, FPP write times and errors, relocks, uptime |
+| Props | A face preview per prop and a table of its shape, openness, eyes and lit state |
+| Config editor | `config.yaml` as text, with Check and Save (below) |
+
+Status updates once a second; the face preview ten times a second. The preview is a neutral
+drawing of what each prop is showing: the mouth shape, eyes and outline. The real prop changes
+mouth brightness with openness, not size, and the preview does the same. It is for monitoring, not
+for judging sync: calibrate by eye at the display.
+
+## Sync
+
+The Sync card sets `sync.face_offset_ms` at once, between 0 and 10000 ms: the slider applies when
+you release it, and -100, -10, +10, +100 or a typed value apply immediately. Mouths move before
+the sound: add. After the sound: subtract. The walkthrough is [calibration.md](calibration.md).
+
+It never writes `config.yaml`. A restart goes back to the file's value, so the card shows both
+values and the line to copy until they match. The last change wins: editing `face_offset_ms` in
+`config.yaml` (by hand or in the editor below) replaces a value set with the slider.
+
+## Config editor
+
+Open the "Config editor" card to see `config.yaml` as text, comments and all.
+
+- **Check** runs the same checks as `check.py`: errors with the key and the fix, unknown keys with
+  a did-you-mean, the face maps. It also lists which changes apply live (sync offset, director,
+  colors, viseme settings) and which need `docker compose restart sidecar`.
+- **Save** checks first and refuses a config with errors. It also refuses if `config.yaml` changed
+  on disk since you opened it, so a hand edit is never overwritten. It replaces the file in one
+  step (a crash cannot leave it half written) and keeps the previous version as
+  `config.yaml.bak`. The sidecar applies the live keys within about 2 s, as for a hand edit.
+- **The Icecast source password**, if `config.yaml` holds one, is shown as `"********"`. Leave that
+  line as is and the real value is kept; type a new value to change it. It never reaches the browser,
+  and is removed from every message the editor returns. If the password is written in a form the
+  editor cannot hide (a multi-line YAML value), the editor refuses to open: move it to
+  `ICECAST_SOURCE_PASSWORD` in `.env`, which is where it belongs anyway.
+
+### Saving is off by default
+
+`compose.yaml` mounts the config folder read-only, and the sidecar runs as uid 10001, so out of the
+box the editor checks but cannot save. It says so, and shows no Save button. To edit, copy the lines
+you changed into `config.yaml` by hand; not the whole text, whose password line is only a placeholder.
+
+To let it save:
+
+1. In `compose.yaml`, change `./config:/config:ro` to `./config:/config`.
+2. Let uid 10001 write the folder and the file. The folder too, because the editor writes a
+   temporary file and `config.yaml.bak` next to `config.yaml`:
+
+   ```bash
+   sudo chown -R 10001 config
+   ```
+
+   You then edit those files with `sudo` (or through the web UI). If you would rather keep your own
+   user as owner, any setup that gives uid 10001 write access to the folder and `config.yaml` works.
+3. `docker compose up -d`.
+
+The Config editor card then shows a Save button. Anyone who can open the page can now change your
+config, so on a LAN keep `CAROLSYNC_TOKEN` long and private. To go back, restore `:ro`.
+
+## API
+
+The page uses these endpoints; scripts can too (with `Authorization: Bearer $CAROLSYNC_TOKEN` when
+a token is set). Writes must be `Content-Type: application/json`.
+
+| Endpoint | Does |
+|---|---|
+| `GET /events` | Server-Sent Events: `status` once a second, `faces` ten times a second |
+| `GET /api/sync`, `PUT /api/sync` | Read or set the running offset: `{"face_offset_ms": 2150}` |
+| `GET /api/config` | `config.yaml` as text (password masked), its `hash`, and whether saving is possible |
+| `POST /api/config/check` | `{"text": ...}`: the check result, with `live` and `restart` lists |
+| `PUT /api/config` | `{"text": ..., "base": <hash>}`: save. 409 if the file changed, 403 if read-only, 422 with the problems if it has errors |

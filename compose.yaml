@@ -24,7 +24,7 @@ services:
     depends_on: [icecast]
     network_mode: host                 # reaches FPP on your LAN and Icecast on 127.0.0.1:8010
     volumes:
-      - ./config:/config:ro            # config.yaml + face_maps.json
+      - ./config:/config:ro            # config.yaml + face_maps.json; :ro keeps the web UI's editor check-only (docs/web-ui.md)
     environment:
       CONFIG: /config/config.yaml
       ICECAST_SOURCE_PASSWORD: ${ICECAST_SOURCE_PASSWORD}
