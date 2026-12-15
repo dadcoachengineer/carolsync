@@ -269,6 +269,13 @@ class FPP(Section):
         return self
 
 
+class ServerSection(Section):
+    enabled: bool = True
+    host: Annotated[str, Field(min_length=1)] = "127.0.0.1"
+    port: Annotated[int, Field(ge=0, le=65535)] = 8020
+    stale_s: Pos = 5.0                   # /healthz: audio and FPP writes older than this are unhealthy
+
+
 class Config(Section):
     upstream: Upstream
     republish: Republish = Field(default_factory=Republish)
@@ -278,6 +285,7 @@ class Config(Section):
     director: DirectorSection = Field(default_factory=DirectorSection)
     gate: Gate = Field(default_factory=Gate)
     fpp: FPP
+    server: ServerSection = Field(default_factory=ServerSection)
 
 
 # ---- error messages ----
@@ -395,6 +403,10 @@ def validate(raw):
         model = Config.model_validate(raw)
     except ValidationError as e:
         raise ConfigError([_message(err) for err in e.errors()], warnings)
+    s = model.server
+    if s.enabled and s.host not in ("127.0.0.1", "localhost", "::1"):
+        warnings.append(f"server.host: {s.host} exposes /status and /metrics beyond this machine without "
+                        "authentication; they are read-only, but keep it on a trusted network")
     names = [o.name for o in model.fpp.overlays]
     v = model.director.voices
     for part in ("low", "high", "male", "female"):

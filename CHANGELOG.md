@@ -17,6 +17,12 @@
 - Telemetry object behind the `[stats]` line: lifetime counters alongside the per-minute window
   (fixes counts lost when the window reset raced the face worker), last audio and FPP write
   times, the now-playing title, and each prop's current plan. Groundwork for /status and /metrics.
+- Status server (FastAPI + uvicorn, background thread, `server:` config, default 127.0.0.1:8020):
+  `/healthz` (200 only while audio flows, the analyzer runs and FPP writes are fresh or the gate
+  is closed), `/status` (JSON snapshot including each prop's shape and the decoded title) and
+  `/metrics` (Prometheus). The config check warns on a non-localhost bind.
+- `/status` names the singing voice part `low`/`high`/`all`, as in the config.
+- uvicorn's warnings and errors appear under `[http]`.
 - `icy.decode_title()` decodes XML character escapes in song titles (`&#339;` from Icecast 2.4's
   status-json); titles CarolSync exposes are decoded.
 

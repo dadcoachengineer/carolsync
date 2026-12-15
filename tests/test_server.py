@@ -1,0 +1,190 @@
+"""status server: /healthz rules, /status, /metrics format, and the real uvicorn thread."""
+import copy
+import io
+import json
+import os
+import re
+import socket
+import sys
+import urllib.error
+import urllib.request
+
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "sidecar"))
+import logs                                               # noqa: E402
+from server import Server, health, make_app, metrics      # noqa: E402
+
+HEALTHY = {
+    "uptime_s": 120.5, "mode": "demucs",
+    "audio": {"frames_in": 6000, "frames_out": 5875, "last_in_age_s": 0.02, "last_out_age_s": 0.03,
+              "push_respawns": 0},
+    "analysis": {"alive": True, "backlog_s": 0.04, "compute_s": 0.21},
+    "faces": {"hits": 5800, "misses": 20, "skipped": 49, "updates": 5820,
+              "window": {"hit": 2875, "miss": 0, "skip": 49, "hit_pct": 100.0}},
+    "fpp": {"host": "fpp.example", "errors": 0, "write_ms_p50": 5.0, "write_ms_p95": 7.0, "last_write_age_s": 0.02},
+    "gate": {"open": True, "enabled": True, "playlists": ["CarolSync"]},
+    "relocks": 1,
+    "now_playing": {"title": "Manœuvre", "since": 1765000000.0, "changes": 4},
+    "director": {"mode": "singing", "singers": "low"},
+    "props": {"CS_Prop1": {"shape": "O", "openness": 0.8, "eyes_closed": False, "outline_k": 1.0, "lit": True}},
+}
+
+
+def snap(**changes):
+    s = copy.deepcopy(HEALTHY)
+    for path, v in changes.items():
+        d = s
+        *keys, last = path.split("__")
+        for k in keys:
+            d = d[k]
+        d[last] = v
+    return s
+
+
+# ---- /healthz rules ----
+
+def test_healthy():
+    ok, checks = health(HEALTHY)
+    assert ok and all(c["ok"] for c in checks.values())
+
+
+@pytest.mark.parametrize("changes, failing", [
+    ({"audio__last_in_age_s": 6.0}, "audio"),                       # upstream stalled
+    ({"audio__last_out_age_s": None}, "audio"),                     # nothing pushed to Icecast yet
+    ({"analysis__alive": False}, "analyzer"),
+    ({"fpp__last_write_age_s": 9.0}, "fpp"),                        # gate open, writes stale
+    ({"fpp__last_write_age_s": None}, "fpp"),
+])
+def test_unhealthy(changes, failing):
+    ok, checks = health(snap(**changes))
+    assert not ok and [k for k, c in checks.items() if not c["ok"]] == [failing]
+
+
+def test_gate_closed_needs_no_fpp_writes():
+    ok, _ = health(snap(gate__open=False, fpp__last_write_age_s=None))
+    assert ok
+
+
+def test_stale_threshold_is_configurable():
+    assert not health(snap(fpp__last_write_age_s=3.0), stale_s=2.0)[0]
+    assert health(snap(fpp__last_write_age_s=3.0), stale_s=5.0)[0]
+
+
+def test_nothing_attached_is_unhealthy():
+    from telemetry import Telemetry
+    ok, checks = health(Telemetry().snapshot())
+    assert not ok and not any(c["ok"] for c in checks.values())
+
+
+# ---- endpoints ----
+
+def client(s=HEALTHY):
+    return TestClient(make_app(lambda: s))
+
+
+def test_healthz_codes():
+    r = client().get("/healthz")
+    assert r.status_code == 200 and r.json()["ok"] is True
+    r = client(snap(analysis__alive=False)).get("/healthz")
+    assert r.status_code == 503 and r.json()["checks"]["analyzer"] == {"ok": False, "mode": "demucs"}
+
+
+def test_status_is_the_snapshot_with_a_decoded_title():
+    r = client().get("/status")
+    assert r.status_code == 200 and r.json() == HEALTHY
+    assert "Manœuvre" in r.content.decode("utf-8") or r.json()["now_playing"]["title"] == "Manœuvre"
+
+
+def test_no_docs_or_unknown_routes():
+    c = client()
+    assert c.get("/docs").status_code == 404 and c.get("/openapi.json").status_code == 404
+    assert c.post("/status").status_code == 405
+
+
+# ---- /metrics ----
+
+def parse(text):
+    """{(name, labels): value} plus the TYPE of each family; checks every line is well formed."""
+    samples, types = {}, {}
+    for line in text.splitlines():
+        if line.startswith("# TYPE "):
+            _, _, name, kind = line.split(" ")
+            types[name] = kind
+            continue
+        if line.startswith("# HELP "):
+            continue
+        m = re.fullmatch(r'([a-z_]+)(?:\{(.*)\})? (\S+)', line)
+        assert m, line
+        labels = tuple(re.findall(r'(\w+)="((?:[^"\\]|\\.)*)"', m.group(2) or ""))
+        samples[(m.group(1), labels)] = float(m.group(3))
+    return samples, types
+
+
+def test_metrics_values_and_types():
+    r = client().get("/metrics")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain; version=0.0.4")
+    s, types = parse(r.text)
+    assert s[("carolsync_face_updates_total", (("result", "hit"),))] == 5800
+    assert s[("carolsync_face_updates_total", (("result", "miss"),))] == 20
+    assert s[("carolsync_face_skipped_total", ())] == 49
+    assert s[("carolsync_audio_frames_total", (("direction", "out"),))] == 5875
+    assert s[("carolsync_analysis_mode", (("mode", "demucs"),))] == 1
+    assert s[("carolsync_analysis_mode", (("mode", "midside"),))] == 0
+    assert s[("carolsync_fpp_write_seconds", (("quantile", "0.95"),))] == pytest.approx(0.007)
+    assert s[("carolsync_gate_open", ())] == 1 and s[("carolsync_clock_relocks_total", ())] == 1
+    assert s[("carolsync_title_changes_total", ())] == 4 and s[("carolsync_backlog_seconds", ())] == 0.04
+    assert all(n.endswith("_total") for n, k in types.items() if k == "counter")
+    assert all(not n.endswith("_total") for n, k in types.items() if k == "gauge")
+
+
+def test_metrics_unknown_values_are_nan():
+    from telemetry import Telemetry
+    s, _ = parse(metrics(Telemetry().snapshot()))
+    v = s[("carolsync_fpp_last_write_age_seconds", ())]
+    assert v != v                                                     # NaN
+
+
+def test_metrics_escapes_labels():
+    from server import _esc
+    assert _esc('a"b\\c\nd') == 'a\\"b\\\\c\\nd'
+
+
+# ---- the real thread ----
+
+def get(url):
+    try:
+        with urllib.request.urlopen(url, timeout=3) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def test_real_server_thread_serves_and_stops():
+    msgs = []
+    srv = Server(make_app(lambda: HEALTHY), "127.0.0.1", 0, log=lambda m, **k: msgs.append(m))
+    assert srv.start()
+    try:
+        code, body = get(f"http://127.0.0.1:{srv.port}/healthz")
+        assert code == 200 and json.loads(body)["ok"] is True
+        assert msgs == [f"[http] listening on http://127.0.0.1:{srv.port} (/healthz /status /metrics)"]
+    finally:
+        srv.stop()
+    assert not srv._thread.is_alive()
+
+
+def test_port_in_use_is_logged_not_fatal():
+    buf = io.StringIO()
+    logs.setup(env={"LOG_FORMAT": "json"}, stream=buf)
+    held = socket.socket()
+    held.bind(("127.0.0.1", 0)); held.listen()
+    try:
+        srv = Server(make_app(lambda: HEALTHY), "127.0.0.1", held.getsockname()[1], log=logs.log)
+        assert srv.start() is False
+    finally:
+        held.close()
+        logs.setup(env={})
+    recs = [json.loads(l) for l in buf.getvalue().splitlines()]
+    assert any(r["tag"] == "http" and r["level"] == "error" and "address" in r["msg"].lower() for r in recs)
+    assert recs[-1]["msg"].startswith("could not start on 127.0.0.1:") and recs[-1]["level"] == "error"

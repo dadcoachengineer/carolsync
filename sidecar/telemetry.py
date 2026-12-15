@@ -19,6 +19,7 @@ import time
 
 from icy import decode_title
 
+SINGERS = {"male": "low", "female": "high", "all": "all"}     # director internals -> config voice names
 COUNTERS = ("hit", "miss", "skip", "frames_in", "frames_out", "push_respawns", "titles")
 WINDOW = ("hit", "miss", "skip")
 
@@ -56,7 +57,7 @@ class Telemetry:
         """plan: {prop: (shape, openness, eyes_closed, outline_k)} from Director.step."""
         with self._lock:
             self.plan = plan
-            self.director = {"mode": mode, "singers": who}
+            self.director = {"mode": mode, "singers": SINGERS.get(who, who)}
 
     def attach(self, analyzer=None, faces=None, clock=None):
         """the pipeline objects whose own numbers snapshot() reads."""
