@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fixed
+
+- After a restart, Icecast can still hold the mount for a few seconds and refuse the new stream
+  (403). That used to print four raw ffmpeg errors and stall the main loop for a second on each
+  retry. Now it logs one line (`Icecast still holds /carolsync.mp3 from the last run; retrying`),
+  retries without blocking, and logs `streaming to ...` once connected. A 403 that lasts past 15 s
+  logs one error naming the likely causes (another source on the mount, or Icecast's source limit)
+  and retries every 10 s
+  ([#79](https://github.com/dadcoachengineer/carolsync/issues/79)).
+
 ### Changed
 
 - A sung note keeps its vowel. When the vowel matcher can't place a frame in the middle of a note,
