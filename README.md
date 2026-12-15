@@ -47,13 +47,7 @@ You need:
 
 ## How it works
 
-```
- Internet radio ──► CarolSync computer ──► holds the music back a couple of seconds
-                     │                     while it finds the voice and picks mouth shapes
-                     │
-                     ├──► music ──────────► FPP plays it ──► your speakers or FM
-                     └──► mouths and eyes ─► FPP ──────────► your props
-```
+![The internet radio station goes to CarolSync, which finds the singing voice, picks the mouth shapes and holds the music back about 2 seconds. CarolSync sends the music and the mouth and eye movements to FPP, which plays the music on your speakers or FM and lights your props.](docs/media/how-it-works.svg)
 
 Because CarolSync holds the music back while it works, it knows each mouth shape before the
 sound reaches your speakers, so the mouths land on the words. The technical design is in
