@@ -24,13 +24,17 @@ config hit one of the fixes below (a reversed node range; `male`/`female` voice 
 - `/status` has `voices`: each prop's part from the running director (`low`, `high`, `any` for an
   untagged prop that sings only when everyone does, `all` when there is no low/high split). With
   `director.singers` it tells who is singing right now. For the FPP plugin's status page.
-- Setup wizard. With no `config.yaml`, the sidecar serves a setup wizard instead of exiting,
-  behind a one-time setup code it prints with a sign-in link. It listens to the radio stream, finds
-  FPP on the network and reads its overlay models and playlists (read-only), reads every singing
-  prop from the xLights layout (drawn from its own lights and matched to FPP by name), asks for
-  voices and the playlist, and writes `config.yaml`, `face_maps.json` and `token` after the same
-  checks as `check.py`. Then it starts CarolSync with a new access code, shown once and kept in
-  `config/token` (`CAROLSYNC_TOKEN` wins); the setup code in the log stops working.
+- Setup wizard. With no `config.yaml`, the sidecar serves a setup wizard instead of exiting and
+  logs its address. It listens to the radio stream, finds FPP on the network and reads its overlay
+  models and playlists (read-only), reads every singing prop from the xLights layout (drawn from its
+  own lights and matched to FPP by name), asks for voices and the playlist, and writes
+  `config.yaml`, `face_maps.json` and `token` (the access code; `CAROLSYNC_TOKEN` wins) after the
+  same checks as `check.py`. Then it starts CarolSync, with the browser still signed in.
+- Web password. The first browser to open the page chooses a password, with no code to look up
+  (CarolSync logs the address it was set from); browsers then sign in with it. The Sign-in card
+  changes it (other browsers are signed out) and shows, copies or replaces the access code that
+  scripts and tools send as a Bearer token. Deleting `config/web_password` asks for a new password.
+  Sign-in cookies from before are no longer valid.
 - Connect apps by approval: an app (the FPP plugin) asks to connect and shows a 4-digit code; you
   type that code in the web UI and press Allow.
 - Home Assistant: **Add key** under Connected apps makes a key for an app that can't ask, and

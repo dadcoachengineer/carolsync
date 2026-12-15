@@ -5,27 +5,28 @@ The sidecar serves a single page at `/` on the status server (`server.host:serve
 
 ## First run: the setup wizard
 
-With no `config.yaml`, the sidecar starts only the web page, as a setup wizard, and prints a link
-and a setup code in its log (`./install.sh` shows them; or `docker compose logs sidecar`):
+With no `config.yaml`, the sidecar starts only the web page, as a setup wizard, and prints its
+address in its log (`./install.sh` shows it; or `docker compose logs sidecar`):
 
 ```
-[setup]   http://192.0.2.5:8020/login#code=ABCD-EFGH-JKMN-PQRS-TUVW
-[setup] setup code: ABCD-EFGH-JKMN-PQRS-TUVW
+[setup]   http://192.0.2.5:8020/
+[setup] the first browser to open it chooses the web password
 ```
 
-The link signs you in by itself; the code after `#` never leaves your browser. The wizard listens on
-every network address of the host (`CAROLSYNC_SETUP_HOST` and `CAROLSYNC_SETUP_PORT` change that)
-and answers only with the code.
+The first browser to open the page chooses the password for it, with no code to look up, the way
+Sonarr and Radarr do. Until then anyone on your network who opens the page first could choose it, so
+open it soon after installing; CarolSync logs `[auth] web password set from <address>` either way.
+The wizard listens on every network address of the host (`CAROLSYNC_SETUP_HOST` and
+`CAROLSYNC_SETUP_PORT` change that).
 
 It asks for the radio stream, FPP, your xLights layout file (and, for each accent such as a bow or a
 hat, whether it lights and in what color), voices and the playlist, checking each answer as you go:
 it listens to the stream, reads FPP's overlay models and playlists (it never
 changes FPP), and draws each prop from the face in your layout. **Save and start** runs the same
-checks as `check.py`, then writes `config.yaml`, `face_maps.json` and `token` to the config folder
-and starts CarolSync. From then on the page listens on your network with a new access code, shown once
-on the last step (that browser stays signed in, and the setup code in the log stops working). It is
-kept in `config/token`, readable with `sudo cat config/token`; `CAROLSYNC_TOKEN` in `.env` takes
-precedence, and with it set the wizard keeps that. An existing `face_maps.json` is kept as
+checks as `check.py`, then writes `config.yaml`, `face_maps.json` and `token` (the access code, for
+scripts and tools) to the config folder and starts CarolSync; that browser stays signed in.
+`CAROLSYNC_TOKEN` in `.env` takes precedence over `token`, and with it set the wizard keeps that. An
+existing `face_maps.json` is kept as
 `face_maps.json.bak`. Every other setting starts at its default; change them later in the config
 editor. The last step also says what to do in FPP: point the After Hours plugin at
 `http://<carolsync-host>:8010/carolsync.mp3`, have your playlist start it, then line the mouths up
@@ -126,9 +127,22 @@ sudo chown -R 10001 config
 You then edit those files with `sudo` (or through the web UI). If you would rather keep your own
 user as owner, any setup that gives uid 10001 write access to the folder and `config.yaml` works.
 
-Anyone who can open the page can change your config, so on a LAN keep the access code long and
-private. To keep the editor check-only, mount the folder read-only: in `compose.yaml`, change
+Anyone who can sign in can change your config, so on a LAN use a password nobody else knows and keep
+the access code private. To keep the editor check-only, mount the folder read-only: in `compose.yaml`, change
 `./config:/config` to `./config:/config:ro`.
+
+## Sign-in
+
+Browsers sign in with the web password chosen on the first visit. The Sign-in card changes it, which
+signs every other browser out. A forgotten password: delete `web_password` from the config folder
+(`sudo rm config/web_password`), and the next visit asks for a new one, as on the first run.
+
+Scripts and tools that can't type a password, such as curl or Prometheus, send the access code as
+`Authorization: Bearer <code>`. The Sign-in card shows it (Show, Copy) and can replace it with a new
+one (New code), after which the old one stops working. When the code is `CAROLSYNC_TOKEN` from `.env`,
+change it there instead. Apps paired under Connected apps, such as the FPP plugin, have their own keys
+and keep working either way. Without an access code at all, CarolSync answers only on localhost and
+needs no password.
 
 ## Connections
 

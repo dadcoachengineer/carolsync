@@ -106,14 +106,12 @@ say ""
 say "Waiting for the setup wizard..."
 for _ in $(seq 1 60); do
   lines="$(docker compose logs --no-log-prefix sidecar 2>/dev/null | grep '\[setup\]' || true)"
-  if printf '%s' "$lines" | grep -q 'setup code'; then
+  if printf '%s' "$lines" | grep -q 'chooses the web password\|sign in with the web password'; then
     say ""
-    say "Open this link in a browser on your network to finish setting up CarolSync:"
+    say "Open this address in a browser on your network to finish setting up CarolSync:"
     printf '%s\n' "$lines" | grep -o 'http://[^ "]*' | sed 's/^/  /'
     say ""
-    printf '%s\n' "$lines" | grep 'setup code' | tail -n 1 | sed 's/.*\[setup\] /  /'
-    say ""
-    say "When you save, the wizard gives you a new access code for the CarolSync web page."
+    say "The first browser to open it chooses the password for the CarolSync web page."
     exit 0
   fi
   sleep 2

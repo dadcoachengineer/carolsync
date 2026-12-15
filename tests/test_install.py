@@ -9,8 +9,8 @@ import pytest
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 SETUP_LOG = ("[setup] no /config/config.yaml yet: open the setup wizard in a browser on this network\n"
-             "[setup]   http://192.0.2.5:8020/login#code=ABCD-EFGH-JKMN-PQRS-TUVW\n"
-             "[setup] setup code: ABCD-EFGH-JKMN-PQRS-TUVW\n")
+             "[setup]   http://192.0.2.5:8020/\n"
+             "[setup] the first browser to open it chooses the web password\n")
 
 
 def fake(bindir, name, body):
@@ -73,8 +73,8 @@ def test_cpu_host_first_run(box):
     assert "deploy: !reset {}" in (work / "compose.override.yaml").read_text()
     assert "sudo chown 10001 config" in calls or os.getuid() == 0
     assert "docker compose up -d --build" in calls
-    assert "http://192.0.2.5:8020/login#code=ABCD-EFGH-JKMN-PQRS-TUVW" in r.stdout
-    assert "setup code: ABCD-EFGH-JKMN-PQRS-TUVW" in r.stdout
+    assert "  http://192.0.2.5:8020/" in r.stdout
+    assert "chooses the password" in r.stdout and "code" not in r.stdout.split("finish setting up")[1]
 
 
 def test_second_run_keeps_everything(box):

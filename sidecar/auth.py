@@ -5,10 +5,16 @@ CAROLSYNC_TOKEN (environment, 16 characters or more) turns authentication on; wi
 file the setup wizard writes next to config.yaml (load_token). Then every route except /healthz and
 /login needs one of:
 
-  Authorization: Bearer <token>    scripts, curl, Prometheus
-  the carolsync_session cookie     browsers; set by POST /login. It holds HMAC-SHA256(token), not
-                                   the token, and is HttpOnly and SameSite=Strict, so other sites
-                                   cannot read it or send it. Changing the token signs everyone out.
+  Authorization: Bearer <token>    scripts, curl, Prometheus (the "access code" on the dashboard)
+  the carolsync_session cookie     browsers; set by POST /login. It holds HMAC-SHA256 of the token and
+                                   the web password's hash, not either one, and is HttpOnly and
+                                   SameSite=Strict, so other sites cannot read it or send it. Changing
+                                   the token or the password signs everyone out.
+
+Browsers sign in with the web password (Passwords: an scrypt hash in web_password next to
+config.yaml). Until one is set, /login asks whoever opens it first to choose one, with no code, the
+way Sonarr and Radarr do; CarolSync logs the address it was set from. Deleting web_password makes the
+next visit ask again. The token also still signs in (POST /login {"token": ...}).
 
 Failed logins: 5 per minute per client address, then 429 for the rest of that minute.
 
@@ -50,7 +56,10 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 OPEN = ("/healthz", "/login")
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 MAX_FAILURES, WINDOW_S = 5, 60.0
-LOGIN_MAX_BYTES = 4096                              # a token is at most a few hundred bytes
+LOGIN_MAX_BYTES = 4096                              # a token or password is at most a few hundred bytes
+PASSWORD_FILE = "web_password"
+MIN_PASSWORD, MAX_PASSWORD = 8, 256
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 14, 8, 1
 
 
 class TooLarge(Exception):
@@ -121,10 +130,101 @@ SETUP_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"      # no 0/O, 1/I/L: easy to
 
 
 def new_setup_code():
-    """a one-time code for first-run setup, about 99 bits: XXXX-XXXX-XXXX-XXXX-XXXX. The wizard keeps it
-    as the access token, so the browser stays signed in after setup."""
+    """a new access code, about 99 bits: XXXX-XXXX-XXXX-XXXX-XXXX. First-run setup makes one and saves
+    it as the token, so the browser that set the password stays signed in after setup."""
     raw = "".join(secrets.choice(SETUP_ALPHABET) for _ in range(20))
     return "-".join(raw[i:i + 4] for i in range(0, 20, 4))
+
+
+def password_error(pw):
+    """why a new password won't do, or None."""
+    if not isinstance(pw, str) or len(pw) < MIN_PASSWORD:
+        return f"Use at least {MIN_PASSWORD} characters."
+    if len(pw) > MAX_PASSWORD:
+        return f"Use at most {MAX_PASSWORD} characters."
+    return None
+
+
+def hash_password(pw, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    h = hashlib.scrypt(pw.encode(), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, dklen=32)
+    return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt.hex()}${h.hex()}"
+
+
+def verify_password(stored, pw):
+    """True if pw matches stored (hash_password's format). A malformed stored value matches nothing."""
+    try:
+        kind, n, r, p, salt, want = stored.split("$")
+        if kind != "scrypt":
+            return False
+        got = hashlib.scrypt(pw.encode(), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p),
+                             dklen=len(bytes.fromhex(want)))
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return hmac.compare_digest(got.hex(), want)
+
+
+class Passwords:
+    """the web password: hash_password's line in web_password, next to config.yaml, mode 0600. Read on
+    each use (cached by mtime), so deleting the file takes effect without a restart."""
+
+    def __init__(self, config_path):
+        self.config_path = config_path
+        self.path = os.path.join(os.path.dirname(os.path.abspath(config_path)), PASSWORD_FILE)
+        self._lock = threading.Lock()
+        self._cache = (None, None)
+
+    def stored(self):
+        """the stored hash, or None when no password is set. An unreadable file counts as set (it then
+        matches nothing) rather than reopening the create-password page."""
+        try:
+            st = os.stat(self.path)
+        except FileNotFoundError:
+            return None
+        except OSError:
+            return "unreadable"
+        key = (st.st_mtime_ns, st.st_size)
+        if self._cache[0] != key:
+            try:
+                with open(self.path) as fh:
+                    self._cache = (key, fh.read().strip() or "unreadable")
+            except OSError:
+                return "unreadable"
+        return self._cache[1]
+
+    def is_set(self):
+        return self.stored() is not None
+
+    def check(self, pw):
+        stored = self.stored()
+        return bool(stored) and isinstance(pw, str) and verify_password(stored, pw)
+
+    def create(self, pw):
+        """set the first password. False if one is already set (someone else got there first)."""
+        line = hash_password(pw) + "\n"
+        with self._lock:
+            try:
+                fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            except FileExistsError:
+                return False
+            with os.fdopen(fd, "w") as fh:
+                fh.write(line)
+            return True
+
+    def change(self, pw):
+        """replace the password, in one step."""
+        line = hash_password(pw) + "\n"
+        tmp = f"{self.path}.{os.getpid()}.tmp"
+        with self._lock:
+            try:
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "w") as fh:
+                    fh.write(line)
+                os.replace(tmp, self.path)
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
 
 
 def bind_policy(host, token):
@@ -138,8 +238,10 @@ def bind_policy(host, token):
     return True, None
 
 
-def session_value(token):
-    return hmac.new(token.encode(), b"carolsync-session-v1", hashlib.sha256).hexdigest()
+def session_value(token, password_hash=None):
+    """the session cookie for this token and web password hash (None: no password in use)."""
+    return hmac.new(token.encode(), b"carolsync-session-v2|" + (password_hash or "").encode(),
+                    hashlib.sha256).hexdigest()
 
 
 def host_name(host_header):
@@ -151,11 +253,16 @@ def host_name(host_header):
 
 
 class Guard:
-    def __init__(self, token=None, clock=time.monotonic, device=None, device_routes=(), open_paths=()):
+    def __init__(self, token=None, clock=time.monotonic, device=None, device_routes=(), open_paths=(),
+                 passwords=None, token_from_env=False, log=None):
         """device: optional callable(token) -> True for a paired device's token, which then reaches only
-        device_routes ((method, path) pairs). open_paths: more paths that need no credentials."""
+        device_routes ((method, path) pairs). open_paths: more paths that need no credentials.
+        passwords: optional Passwords; browsers then sign in with the web password (see the top).
+        token_from_env: the token is CAROLSYNC_TOKEN, so the dashboard can't replace it."""
         self.token = token
-        self.session = session_value(token) if token else None
+        self.passwords = passwords if token else None
+        self.token_from_env = token_from_env
+        self.log = log or (lambda m, **_: None)
         self.clock = clock
         self.device, self.device_routes = device, tuple(device_routes)
         self.open_paths = OPEN + tuple(open_paths)
@@ -175,6 +282,16 @@ class Guard:
             return True
         cookie = request.cookies.get(COOKIE, "")
         return bool(cookie) and hmac.compare_digest(cookie.encode(), self.session.encode())
+
+    @property
+    def session(self):
+        if not self.token:
+            return None
+        return session_value(self.token, self.passwords.stored() if self.passwords else None)
+
+    def needs_password(self):
+        """True until the first web password is set."""
+        return self.passwords is not None and not self.passwords.is_set()
 
     def reject(self, request):
         """a Response refusing the request, or None to let it through."""
@@ -235,18 +352,22 @@ class Guard:
                 del self._failures[client]
 
 
-async def submitted_token(request):
-    """the token from a JSON body {"token": ...} or a form post token=... TooLarge past LOGIN_MAX_BYTES."""
+async def submitted(request):
+    """the string fields of a JSON object body or a form post. TooLarge past LOGIN_MAX_BYTES."""
     body = await read_capped(request, LOGIN_MAX_BYTES)
     if is_json(request):
         try:
             data = json.loads(body or b"{}")
         except ValueError:
-            return None
-        t = data.get("token") if isinstance(data, dict) else None
-        return t if isinstance(t, str) else None
-    vals = urllib.parse.parse_qs(body.decode(errors="replace")).get("token")
-    return vals[0] if vals else None
+            return {}
+        return {k: v for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
+    return {k: v[0] for k, v in urllib.parse.parse_qs(body.decode(errors="replace")).items()}
+
+
+def _set_session(resp, request, guard):
+    resp.set_cookie(COOKIE, guard.session, max_age=COOKIE_MAX_AGE, httponly=True, samesite="strict",
+                    secure=request.url.scheme == "https", path="/")
+    return resp
 
 
 def install(app, guard):
@@ -259,9 +380,18 @@ def install(app, guard):
 
     @app.get("/login", response_class=HTMLResponse)
     def login_page(error: str = ""):
-        label = getattr(guard, "label", None) or LOGIN_LABEL
-        return HTMLResponse(LOGIN_PAGE.replace("{label}", html.escape(label))
-                            .replace("{error}", html.escape(error[:100])))
+        if guard.needs_password():
+            page = CREATE_PAGE
+        elif guard.passwords is not None:
+            page = PASSWORD_PAGE
+        else:
+            page = LOGIN_PAGE.replace("{label}", html.escape(getattr(guard, "label", None) or LOGIN_LABEL))
+        return HTMLResponse(page.replace("{error}", html.escape(error[:100])), headers={"Cache-Control": "no-store"})
+
+    def refuse(form, message, status):
+        if form:
+            return RedirectResponse("/login?error=" + urllib.parse.quote_plus(message), status_code=303)
+        return JSONResponse({"error": message}, status_code=status)
 
     @app.post("/login")
     async def login(request: Request):
@@ -275,18 +405,70 @@ def install(app, guard):
             return JSONResponse({"error": "too many failed logins; wait a minute"}, status_code=429,
                                 headers={"Retry-After": str(max(1, int(retry) + 1))})
         try:
-            token = await submitted_token(request)
+            data = await submitted(request)
         except TooLarge:
             return JSONResponse({"error": "request too large"}, status_code=413)
-        if not token or not hmac.compare_digest(token.encode(), guard.token.encode()):
-            if form:
-                return RedirectResponse("/login?error=That+code+is+not+right", status_code=303)
-            return JSONResponse({"error": "wrong token"}, status_code=401)
+        token, password = data.get("token"), data.get("password")
+        if token is not None:
+            ok = hmac.compare_digest(token.encode(), guard.token.encode())
+        elif guard.needs_password():
+            problem = password_error(password)
+            if problem is None and form and data.get("confirm") != password:
+                problem = "The two passwords don't match."
+            if problem:
+                guard.succeeded(client)                   # not a guess: don't count it against them
+                return refuse(form, problem, 400)
+            if not guard.passwords.create(password):
+                return refuse(form, "A password was just set. Sign in with it.", 409)
+            guard.log(f"[auth] web password set from {client}", level="warning")
+            ok = True
+        elif guard.passwords is not None:
+            ok = guard.passwords.check(password)
+        else:
+            ok = False
+        if not ok:
+            return refuse(form, "That password is not right" if guard.passwords is not None and token is None
+                          else "That code is not right", 401)
         guard.succeeded(client)
-        resp = RedirectResponse("/", status_code=303) if form else Response(status_code=204)
-        resp.set_cookie(COOKIE, guard.session, max_age=COOKIE_MAX_AGE, httponly=True, samesite="strict",
-                        secure=request.url.scheme == "https", path="/")
-        return resp
+        return _set_session(RedirectResponse("/", status_code=303) if form else Response(status_code=204),
+                            request, guard)
+
+    if guard.passwords is not None:
+        @app.get("/api/access")
+        def access():
+            """the access code for scripts and apps, and whether it can be replaced here."""
+            return {"token": guard.token, "from_env": guard.token_from_env}
+
+        @app.post("/api/access/password")
+        async def change_password(request: Request):
+            try:
+                data = await submitted(request)
+            except TooLarge:
+                return JSONResponse({"error": "request too large"}, status_code=413)
+            if not guard.passwords.check(data.get("current")):
+                return JSONResponse({"error": "Your current password is not right."}, status_code=403)
+            problem = password_error(data.get("new"))
+            if problem:
+                return JSONResponse({"error": problem}, status_code=400)
+            guard.passwords.change(data["new"])
+            client = request.client.host if request.client else "?"
+            guard.log(f"[auth] web password changed from {client}", level="warning")
+            return _set_session(JSONResponse({"ok": True}), request, guard)   # other browsers are signed out
+
+        @app.post("/api/access/token")
+        def new_token(request: Request):
+            if guard.token_from_env:
+                return JSONResponse({"error": "The access code is CAROLSYNC_TOKEN in .env: change it there, then "
+                                     "restart CarolSync."}, status_code=409)
+            token = new_setup_code()
+            try:
+                save_token(guard.passwords.config_path, token)
+            except OSError as e:
+                return JSONResponse({"error": f"CarolSync couldn't save the new code ({e.strerror or e})."},
+                                    status_code=500)
+            guard.token = token
+            guard.log("[auth] access code replaced from the dashboard", level="warning")
+            return _set_session(JSONResponse({"token": token}), request, guard)
 
     @app.post("/logout")
     def logout(request: Request):
@@ -307,7 +489,40 @@ LOGIN_PAGE = """<!doctype html>
  <label for="token">{label}</label>
  <input id="token" name="token" type="password" autocomplete="current-password" autofocus required>
  <button type="submit">Sign in</button>
-</form><script src="/ui/login.js"></script></body></html>
+</form></body></html>
 """
 LOGIN_LABEL = "Access code (CAROLSYNC_TOKEN in .env, or config/token)"
-SETUP_LABEL = "Setup code (CarolSync prints it in its log)"
+PASSWORD_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarolSync: sign in</title>
+<link rel="icon" href="/ui/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/ui/app.css"></head>
+<body class="login"><form method="post" action="/login">
+ <h1>CarolSync</h1>
+ <p class="err">{error}</p>
+ <input name="username" value="carolsync" autocomplete="username" hidden>
+ <label for="password">Password</label>
+ <input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
+ <button type="submit">Sign in</button>
+ <p class="muted small">Forgot it? Delete the file web_password in CarolSync's config folder, then open this page again.</p>
+</form></body></html>
+"""
+CREATE_PAGE = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarolSync: choose a password</title>
+<link rel="icon" href="/ui/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/ui/app.css"></head>
+<body class="login"><form method="post" action="/login">
+ <h1>CarolSync</h1>
+ <p>Choose a password for this page. Anyone who opens it from now on needs it.</p>
+ <p class="err">{{error}}</p>
+ <input name="username" value="carolsync" autocomplete="username" hidden>
+ <label for="password">New password (at least {MIN_PASSWORD} characters)</label>
+ <input id="password" name="password" type="password" autocomplete="new-password" minlength="{MIN_PASSWORD}"
+  maxlength="{MAX_PASSWORD}" autofocus required>
+ <label for="confirm">The same password again</label>
+ <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="{MIN_PASSWORD}"
+  maxlength="{MAX_PASSWORD}" required>
+ <button type="submit">Save and continue</button>
+</form></body></html>
+"""

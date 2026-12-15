@@ -239,7 +239,8 @@ def test_start_server_refuses_unsafe_binds(monkeypatch, tmp_path):
     monkeypatch.setenv("CAROLSYNC_TOKEN", TOKEN)
     srv = sidecar.start_server({"server": {"host": "127.0.0.1", "port": 0}}, Telemetry())
     try:
-        assert srv is not None and seen[-1] == (None, "[http] access: token required (CAROLSYNC_TOKEN or config/token)")
+        assert srv is not None and seen[-1] == ("warning", "[http] access: no web password yet: the first "
+                                                           "browser to open the page chooses it")
         assert all(TOKEN not in m for _, m in seen)                             # never logged
     finally:
         srv.stop()
@@ -260,3 +261,145 @@ def test_start_server_uses_the_setup_token_file(monkeypatch, tmp_path):
         assert c.get("/status", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 200
     finally:
         srv.stop()
+
+
+# ---- web password (Passwords) ----
+
+PW = "correct horse battery"
+
+
+def pw_app(tmp_path, token=TOKEN, from_env=False, seen=None):
+    pw = auth.Passwords(str(tmp_path / "config.yaml"))
+    log = (lambda m, **k: seen.append(m)) if seen is not None else None
+    return make_app(lambda: SNAP, token=token, passwords=pw, token_from_env=from_env, log=log), pw
+
+
+def signed_in(tmp_path, **kw):
+    a, pw = pw_app(tmp_path, **kw)
+    c = TestClient(a, base_url=LAN)
+    assert c.post("/login", json={"password": PW}).status_code == 204          # the first one sets it
+    return c, pw
+
+
+def test_password_hash_round_trip():
+    h = auth.hash_password(PW)
+    assert h.startswith("scrypt$") and PW not in h
+    assert auth.verify_password(h, PW) and not auth.verify_password(h, PW + "!")
+    assert auth.hash_password(PW) != h                                         # salted
+    for bad in ("", "scrypt$1$2", "md5$x$y$z$00$00", "scrypt$x$8$1$zz$00", None):
+        assert auth.verify_password(bad, PW) is False
+
+
+@pytest.mark.parametrize("pw, ok", [("1234567", False), ("12345678", True), ("x" * 256, True),
+                                    ("x" * 257, False), (None, False)])
+def test_password_rules(pw, ok):
+    assert (auth.password_error(pw) is None) is ok
+
+
+def test_first_visit_chooses_the_password_and_says_who(tmp_path):
+    seen = []
+    a, pw = pw_app(tmp_path, seen=seen)
+    c = TestClient(a, base_url=LAN)
+    assert "Choose a password" in c.get("/login").text
+    assert c.get("/status").status_code == 401
+    assert c.post("/login", json={"password": PW}).status_code == 204
+    assert c.get("/status").json() == SNAP and pw.is_set()
+    assert any(m.startswith("[auth] web password set from ") for m in seen)
+    assert all(PW not in m for m in seen)
+    assert "Choose a password" not in c.get("/login").text
+
+
+def test_password_signs_in_and_the_token_still_works(tmp_path):
+    first, _ = signed_in(tmp_path)
+    c = TestClient(first.app, base_url=LAN)
+    r = c.post("/login", data={"password": "wrong password"}, follow_redirects=False)
+    assert r.status_code == 303 and "password+is+not+right" in r.headers["location"]
+    assert c.post("/login", json={"password": PW}).status_code == 204 and c.get("/status").status_code == 200
+    bot = TestClient(first.app, base_url=LAN)
+    assert bot.get("/status", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 200
+    assert bot.post("/login", json={"token": TOKEN}).status_code == 204         # scripts that log in by token
+
+
+def test_old_cookies_stop_working(tmp_path):
+    c, _ = signed_in(tmp_path)
+    old = TestClient(c.app, base_url=LAN, cookies={auth.COOKIE: hmac_v1(TOKEN)})
+    assert old.get("/status").status_code == 401
+
+
+def hmac_v1(token):
+    import hashlib
+    import hmac
+    return hmac.new(token.encode(), b"carolsync-session-v1", hashlib.sha256).hexdigest()
+
+
+def test_password_guesses_are_rate_limited(tmp_path):
+    first, _ = signed_in(tmp_path)
+    c = TestClient(first.app, base_url=LAN)
+    codes = [c.post("/login", json={"password": f"guess-{i}-xx"}).status_code for i in range(auth.MAX_FAILURES + 1)]
+    assert codes[:auth.MAX_FAILURES] == [401] * auth.MAX_FAILURES and codes[-1] == 429
+
+
+def test_changing_the_password_signs_out_other_browsers(tmp_path):
+    seen = []
+    a, pw = pw_app(tmp_path, seen=seen)
+    me = TestClient(a, base_url=LAN)
+    me.post("/login", json={"password": PW})
+    other = TestClient(a, base_url=LAN)
+    other.post("/login", json={"password": PW})
+    assert me.post("/api/access/password", json={"current": "nope-nope", "new": "another one"}).status_code == 403
+    assert me.post("/api/access/password", json={"current": PW, "new": "short"}).status_code == 400
+    assert me.post("/api/access/password", json={"current": PW, "new": "another one"}).json() == {"ok": True}
+    assert me.get("/status").status_code == 200                                # this browser stays in
+    assert other.get("/status").status_code == 401
+    assert pw.check("another one") and not pw.check(PW)
+    assert any("web password changed" in m for m in seen)
+
+
+def test_access_shows_and_replaces_the_code(tmp_path):
+    c, _ = signed_in(tmp_path)
+    assert c.get("/api/access").json() == {"token": TOKEN, "from_env": False}
+    new = c.post("/api/access/token", json={}).json()["token"]
+    assert new != TOKEN and auth.load_token({}, str(tmp_path / "config.yaml")) == new
+    assert c.get("/status").status_code == 200                                 # this browser stays in
+    bot = TestClient(c.app, base_url=LAN)
+    assert bot.get("/status", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 401
+    assert bot.get("/status", headers={"Authorization": f"Bearer {new}"}).status_code == 200
+
+
+def test_an_env_token_is_not_replaced_here(tmp_path):
+    c, _ = signed_in(tmp_path, from_env=True)
+    assert c.get("/api/access").json()["from_env"] is True
+    r = c.post("/api/access/token", json={})
+    assert r.status_code == 409 and "CAROLSYNC_TOKEN" in r.json()["error"]
+
+
+def test_access_needs_a_signed_in_browser(tmp_path):
+    signed_in(tmp_path)
+    a, _ = pw_app(tmp_path)
+    c = TestClient(a, base_url=LAN)
+    assert c.get("/api/access").status_code == 401
+    assert c.post("/api/access/token", json={}).status_code == 401
+    assert c.post("/api/access/password", json={"current": PW, "new": "another one"}).status_code == 401
+
+
+def test_deleting_the_password_file_asks_again(tmp_path):
+    c, pw = signed_in(tmp_path)
+    os.remove(pw.path)
+    assert c.get("/status").status_code == 401                                 # the old cookie is gone too
+    assert "Choose a password" in c.get("/login").text
+
+
+def test_a_damaged_password_file_opens_nothing(tmp_path):
+    a, pw = pw_app(tmp_path)
+    (tmp_path / "web_password").write_text("garbage\n")
+    c = TestClient(a, base_url=LAN)
+    assert "Choose a password" not in c.get("/login").text
+    assert c.post("/login", json={"password": "garbage"}).status_code == 401
+    assert pw.create(PW) is False                                              # never overwritten by a visitor
+
+
+def test_without_a_token_there_is_no_password(tmp_path):
+    a, _ = pw_app(tmp_path, token=None)
+    c = TestClient(a, base_url=LOCAL)
+    assert c.get("/status").json() == SNAP
+    assert c.get("/api/access").status_code == 404

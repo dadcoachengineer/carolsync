@@ -289,8 +289,8 @@ def test_finish_writes_a_config_that_starts(tmp_path):
     assert r["ok"] is True and w.done.is_set()
     loaded = cfgmod.load(str(tmp_path / "config.yaml"), maps_path=str(tmp_path / "face_maps.json"), env=ENV)
     assert loaded.cfg["fpp"]["overlays"][0]["name"] == DEMO
-    assert r["token"] != CODE and len(r["token"]) >= auth.MIN_TOKEN          # the logged setup code retires
-    assert auth.load_token({}, str(tmp_path / "config.yaml")) == r["token"]
+    assert "token" not in r                                                    # never sent back
+    assert auth.load_token({}, str(tmp_path / "config.yaml")) == CODE          # the code this run signs in with
     assert stat.S_IMODE(os.stat(tmp_path / "token").st_mode) == 0o600
     assert stat.S_IMODE(os.stat(tmp_path / "config.yaml").st_mode) == 0o644    # no secrets in it
     assert sorted(os.listdir(tmp_path)) == ["config.yaml", "face_maps.json", "token"]   # no scratch left
@@ -307,7 +307,7 @@ def test_finish_with_accent_colors_starts_without_accent_warnings(tmp_path):
 
 def test_finish_keeps_an_env_token(tmp_path):
     w = wizard(tmp_path, env=dict(ENV, CAROLSYNC_TOKEN=CODE))
-    assert w.finish(answers())["token"] is None
+    assert w.finish(answers())["ok"] is True
     assert not (tmp_path / "token").exists()
 
 
@@ -397,28 +397,48 @@ def test_setup_codes_are_long_and_easy_to_read():
 def client(tmp_path):
     w = sw.Wizard(str(tmp_path / "config.yaml"), CODE, gpu=False, env=ENV, get=fpp_api(),
                   opener=opener_for(b"\xff" * 64, {"Content-Type": "audio/mpeg"}))
-    c = TestClient(make_setup_app(w, CODE), base_url="http://192.0.2.5:8020")
-    return c, w
+    app = make_setup_app(w, CODE, passwords=auth.Passwords(str(tmp_path / "config.yaml")))
+    return TestClient(app, base_url="http://192.0.2.5:8020"), w
 
 
-def test_setup_app_needs_the_code(tmp_path):
+PW = "correct horse battery"
+
+
+def test_setup_app_first_visitor_chooses_the_password(tmp_path):
     c, _ = client(tmp_path)
     assert c.get("/healthz").status_code == 503
     assert c.get("/api/setup").status_code == 401
-    page = c.get("/login")
-    assert "Setup code" in page.text and "/ui/login.js" in page.text
-    assert c.post("/login", data={"token": "WRONG"}, follow_redirects=False).status_code == 303
-    assert c.get("/api/setup").status_code == 401
-    r = c.post("/login", data={"token": CODE}, follow_redirects=False)
+    assert c.get("/", headers={"Accept": "text/html"}, follow_redirects=False).headers["location"] == "/login"
+    page = c.get("/login").text
+    assert "Choose a password" in page and "code" not in page.lower()        # no code to look up anywhere
+    short = c.post("/login", data={"password": "short", "confirm": "short"}, follow_redirects=False)
+    assert short.status_code == 303 and "at+least+8" in short.headers["location"]
+    other = c.post("/login", data={"password": PW, "confirm": PW + "x"}, follow_redirects=False)
+    assert "match" in other.headers["location"] and not (tmp_path / "web_password").exists()
+    r = c.post("/login", data={"password": PW, "confirm": PW}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/"
-    assert c.get("/api/setup").json()["icecast_password"] is True
+    assert stat.S_IMODE(os.stat(tmp_path / "web_password").st_mode) == 0o600
+    assert PW not in (tmp_path / "web_password").read_text()
+    assert c.get("/api/setup").json()["icecast_password"] is True              # signed in
     assert "setup.js" in c.get("/").text
     assert "Content-Security-Policy" in c.get("/").headers
 
 
+def test_setup_app_second_visitor_needs_the_password(tmp_path):
+    first, w = client(tmp_path)
+    first.post("/login", data={"password": PW, "confirm": PW})
+    second = TestClient(first.app, base_url="http://192.0.2.5:8020")
+    assert "Choose a password" not in second.get("/login").text
+    taken = second.post("/login", json={"password": "mine-instead!"})          # can't set a second one
+    assert taken.status_code == 401 and second.get("/api/setup").status_code == 401
+    assert second.post("/login", json={"password": PW}).status_code == 204
+    assert second.get("/api/setup").status_code == 200
+
+
 def test_setup_app_walks_through_and_saves(tmp_path):
     c, w = client(tmp_path)
-    h = {"Authorization": f"Bearer {CODE}"}
+    c.post("/login", data={"password": PW, "confirm": PW})
+    h = {}
     assert c.post("/api/setup/stream", json={"url": "http://radio.example/s"}, headers=h).json()["ok"] is True
     assert c.post("/api/setup/fpp", json={"host": HOST}, headers=h).json()["name"] == "fpp-test"
     props = c.post("/api/setup/layout", json={"xml": layout_xml()}, headers=h).json()["props"]
@@ -426,10 +446,11 @@ def test_setup_app_walks_through_and_saves(tmp_path):
     bad = c.post("/api/setup/finish", json=answers(playlist="Nope"), headers=h)
     assert bad.status_code == 422 and bad.json()["problems"]
     done = c.post("/api/setup/finish", json=answers(), headers=h)
-    token = done.json()["token"]
-    assert done.json()["ok"] is True and token != CODE
-    assert auth.session_value(token) in done.headers["set-cookie"]             # signed in for the new code
+    assert done.json() == {"ok": True}
     assert w.done.is_set() and (tmp_path / "config.yaml").exists()
+    # after the restart the full app checks the same token and password: this browser stays signed in
+    stored = auth.Passwords(str(tmp_path / "config.yaml")).stored()
+    assert c.cookies.get(auth.COOKIE) == auth.session_value(auth.load_token({}, str(tmp_path / "config.yaml")), stored)
 
 
 def test_setup_app_refuses_bad_requests(tmp_path):
@@ -469,3 +490,46 @@ def test_written_maps_are_json(tmp_path):
     w.finish(answers())
     with open(tmp_path / "face_maps.json") as fh:
         assert DEMO in json.load(fh)
+
+
+def test_setup_logs_the_address_but_never_a_code(tmp_path, monkeypatch):
+    import server
+    import sidecar
+    seen, made = [], {}
+
+    class FakeServer:
+        def __init__(self, app, host, port, log=None):
+            made["app"], self.port = app, port
+
+        def start(self):
+            return True
+
+        def stop(self):
+            pass
+
+    class DoneWizard(sw.Wizard):
+        def __init__(self, path, token, **kw):
+            super().__init__(path, token, **kw)
+            made["token"] = token
+            self.done.set()                                   # as if the browser saved at once
+
+    monkeypatch.setattr(sidecar, "log", lambda m, level=None, **k: seen.append(m))
+    monkeypatch.setattr(server, "Server", FakeServer)
+    monkeypatch.setattr(sw, "Wizard", DoneWizard)
+    monkeypatch.setattr(sidecar.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sidecar.os, "execv", lambda *a: (_ for _ in ()).throw(SystemExit(0)))
+    monkeypatch.delenv("CAROLSYNC_TOKEN", raising=False)
+    monkeypatch.setenv("CAROLSYNC_SETUP_HOST", "127.0.0.1")
+    path = str(tmp_path / "config.yaml")
+    with pytest.raises(SystemExit):
+        sidecar.run_setup(path)
+    assert "[setup]   http://127.0.0.1:8020/" in seen
+    assert "[setup] the first browser to open it chooses the web password" in seen
+    assert all(made["token"] not in m for m in seen)
+    first = made["token"]
+    auth.save_token(path, first)                              # a restart before the wizard saved config.yaml
+    auth.Passwords(path).create("correct horse battery")
+    seen.clear()
+    with pytest.raises(SystemExit):
+        sidecar.run_setup(path)
+    assert made["token"] == first and "[setup] sign in with the web password you chose" in seen

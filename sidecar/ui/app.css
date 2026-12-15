@@ -91,7 +91,7 @@ textarea#cfg-text { width: 100%; min-height: 26rem; margin: .6rem 0; padding: .7
 .log details { margin: 0 0 .2rem 1.2rem; color: var(--muted); }
 
 body.login { display: grid; place-items: center; min-height: 100vh; }
-body.login form { background: var(--card); padding: 2rem; border-radius: 10px; min-width: 18rem; }
+body.login form { background: var(--card); padding: 2rem; border-radius: 10px; min-width: 18rem; max-width: 26rem; }
 body.login h1 { margin-bottom: 1rem; }
 body.login input, body.login button { font: inherit; width: 100%; padding: .6rem; border-radius: 6px; }
 body.login input { border: 1px solid var(--line); background: var(--bg); color: inherit; margin: .3rem 0 .8rem; }
@@ -168,6 +168,14 @@ h2 .tip { margin-left: .3rem; vertical-align: 1px; }
 .key-new { margin-top: .6rem; padding: .6rem .8rem; border: 1px solid var(--accent); border-radius: 8px; }
 .key-new p { margin: 0 0 .4rem; }
 .key-new input.code { width: 100%; font: 600 .95rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.access-form, .access-code { display: grid; gap: .3rem; max-width: 34rem; }
+.access-code { margin-top: 1rem; }
+#access-card .ok { color: var(--ok); }
+.access-form input, .access-code input.code { font: inherit; padding: .35rem .6rem; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.access-code input.code { flex: 1 1 14rem; min-width: 0; font: 600 .95rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.access-form .row { margin-top: .4rem; }
+#access-confirm { margin-top: .4rem; padding: .5rem .7rem; border: 1px solid var(--warn); border-radius: 8px; }
 .conn-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: .8rem; }
 .conn-tile { font: inherit; text-align: left; display: grid; gap: .25rem; padding: .8rem .9rem; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--line); background: var(--bg); color: var(--text); min-width: 0; }
