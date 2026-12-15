@@ -9,6 +9,8 @@ Classifier (numpy only):
   4. unvoiced energy, bright spectrum  -> FV or etc ; short dips inside a phrase -> MBP
   5. minimum hold time + majority vote -> no flicker
   6. a sung note keeps its vowel: a voiced frame the templates can't place holds the run's last vowel
+  7. a phrase ends at rest: lips that close (MBP) and then rest were ending the phrase, not meeting
+     between syllables, so with lookahead those frames become rest (PhraseEnds)
 Shapes are the xLights Papagayo set used by face_maps.json.
 
 Separators feed it the vocal:
@@ -273,6 +275,23 @@ class VisemeClassifier:
         self.last = {"rms": rms, "rel": rel, "voicing": v, "f0": f0, "active": self.active,
                      "formants": fs[:2], "raw": raw}
         return self.cur, self.open
+
+
+class PhraseEnds:
+    """A mouth that closes (MBP) and then goes to rest was ending a phrase; between syllables the lips
+    close and the voice comes back. Fed each frame's shape in order; returns the frames of an MBP run
+    that ended in rest, for the caller to show as rest. On props that draw MBP wider than rest, every
+    phrase used to end with a flash."""
+
+    def __init__(self):
+        self.run = []
+
+    def push(self, idx, shape):
+        if shape == "MBP":
+            self.run.append(idx)
+            return []
+        done, self.run = self.run, []
+        return done if shape == "rest" else []
 
 
 class MidSideSeparator:

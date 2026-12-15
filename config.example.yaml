@@ -50,6 +50,7 @@ analysis:
     vote_ms: 100
     min_template_score: 0.35
     hold_vowel: true           # a sung note keeps its vowel instead of dropping to etc mid-note
+    phrase_end_rest: true      # a phrase ends at rest, without a closed-lips (MBP) flash first
     attack_ms: 30
     release_ms: 70
   energy:
