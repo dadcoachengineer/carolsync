@@ -143,7 +143,7 @@ PyTorch, `analysis.mode: midside`).
 | Host | Linux with Docker and the NVIDIA Container Toolkit | Any Docker host |
 | GPU | NVIDIA, 4 GB+ VRAM (Demucs uses ~1.5 GB; compute ~0.2 s per 1 s block on an RTX 4080) | None: `analysis.mode: midside` (CPU, works best on center-panned vocals) |
 | FPP | 8.x or later (tested on 10.5), with the After Hours plugin | |
-| Props | xLights Custom models with a Face definition of type Node Ranges | |
+| Props | xLights Custom, Matrix or Tree models with RGB pixels and a Node Ranges or Single Nodes face (vendor props downloaded through xLights come this way) | |
 | Network | Host and FPP on the same LAN | |
 
 ## Security

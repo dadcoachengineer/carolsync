@@ -21,8 +21,8 @@ def parse_ranges(s):
         if not part:
             continue
         if "-" in part:
-            a, b = part.split("-")
-            out.extend(range(int(a), int(b) + 1))
+            a, b = sorted(int(x) for x in part.split("-"))      # xLights accepts reversed ranges ("48-1")
+            out.extend(range(a, b + 1))
         else:
             out.append(int(part))
     return out
