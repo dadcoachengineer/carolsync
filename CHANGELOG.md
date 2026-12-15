@@ -52,6 +52,9 @@
   the same nodes as `1-48`.
 - Importer: props with RGBW or single-color pixels are refused with the reason instead of
   producing a face map that lights the wrong channels.
+- `/status` has `voices`: each prop's part from the running director (`low`, `high`, `any` for an
+  untagged prop that sings only when everyone does, `all` when there is no low/high split). With
+  `director.singers` it tells who is singing right now. For the FPP plugin's status page.
 
 ## 0.3.0 (2026-12-14): web UI
 

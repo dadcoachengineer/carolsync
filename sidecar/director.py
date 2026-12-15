@@ -147,6 +147,14 @@ class Director:
         self.last_beat = -99.0
         self.mode = "rest"
 
+    def voice_of(self, name):
+        """the part a prop sings, as config names it: "low" or "high" while the pitch split is on, "any"
+        for an untagged prop then (it sings only when everyone does), and "all" when there is no split
+        (mode is not pitch, or no prop is low or none is high)."""
+        if self.mode_voices != "pitch" or not self.male or not self.female:
+            return "all"
+        return "low" if name in self.male else "high" if name in self.female else "any"
+
     def new_song(self):
         """song boundary (ICY title change at its exact frame): forget the old lead. Everyone sings
         until the new song's pitch is clear, then the lead takes over."""

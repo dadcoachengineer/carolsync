@@ -1,5 +1,7 @@
 """director: voice assignment by pitch, instrumental idle pulses, eye behaviour."""
 import os, sys
+
+import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "sidecar"))
 from director import Director
 
@@ -137,3 +139,16 @@ def test_articulator_leaves_sustained_notes_and_gaps_alone():
     assert a.step("rest", 0.0, 0.0, False)[0] == "rest"
     off = Articulator({"enabled": False})
     assert all(off.step("AI", 0.8, lv, True)[0] == "AI" for lv in (0.9, 0.2, 0.9))
+
+
+@pytest.mark.parametrize("voices, want", [
+    ({"low": ["A"], "high": ["B"]}, {"A": "low", "B": "high", "C": "any"}),      # C untagged: sings with all
+    ({"male": ["A"], "female": ["B"]}, {"A": "low", "B": "high", "C": "any"}),   # legacy names
+    ({"low": ["A", "C"]}, {"A": "all", "B": "all", "C": "all"}),                 # no high prop: no split
+    ({}, {"A": "all", "B": "all", "C": "all"}),
+    ({"mode": "all", "low": ["A"], "high": ["B"]}, {"A": "all", "B": "all", "C": "all"}),
+    ({"low": ["A", "Gone"], "high": ["B"]}, {"A": "low", "B": "high", "C": "any"}),  # unknown names ignored
+])
+def test_voice_of_reports_the_part_each_prop_sings(voices, want):
+    d = Director(["A", "B", "C"], {"voices": voices})
+    assert {n: d.voice_of(n) for n in "ABC"} == want
