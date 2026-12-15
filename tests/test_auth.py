@@ -300,13 +300,13 @@ def test_first_visit_chooses_the_password_and_says_who(tmp_path):
     seen = []
     a, pw = pw_app(tmp_path, seen=seen)
     c = TestClient(a, base_url=LAN)
-    assert "Choose a password" in c.get("/login").text
+    assert "Welcome to CarolSync" in c.get("/login").text
     assert c.get("/status").status_code == 401
     assert c.post("/login", json={"password": PW}).status_code == 204
     assert c.get("/status").json() == SNAP and pw.is_set()
     assert any(m.startswith("[auth] web password set from ") for m in seen)
     assert all(PW not in m for m in seen)
-    assert "Choose a password" not in c.get("/login").text
+    assert "Welcome to CarolSync" not in c.get("/login").text
 
 
 def test_password_signs_in_and_the_token_still_works(tmp_path):
@@ -386,14 +386,14 @@ def test_deleting_the_password_file_asks_again(tmp_path):
     c, pw = signed_in(tmp_path)
     os.remove(pw.path)
     assert c.get("/status").status_code == 401                                 # the old cookie is gone too
-    assert "Choose a password" in c.get("/login").text
+    assert "Welcome to CarolSync" in c.get("/login").text
 
 
 def test_a_damaged_password_file_opens_nothing(tmp_path):
     a, pw = pw_app(tmp_path)
     (tmp_path / "web_password").write_text("garbage\n")
     c = TestClient(a, base_url=LAN)
-    assert "Choose a password" not in c.get("/login").text
+    assert "Welcome to CarolSync" not in c.get("/login").text
     assert c.post("/login", json={"password": "garbage"}).status_code == 401
     assert pw.create(PW) is False                                              # never overwritten by a visitor
 

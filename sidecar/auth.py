@@ -498,7 +498,7 @@ PASSWORD_PAGE = """<!doctype html>
 <link rel="icon" href="/ui/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/ui/app.css"></head>
 <body class="login"><form method="post" action="/login">
- <h1>CarolSync</h1>
+ <header class="brand"><img src="/ui/favicon.svg" alt="" width="72" height="72"><h1>CarolSync</h1></header>
  <p class="err">{error}</p>
  <input name="username" value="carolsync" autocomplete="username" hidden>
  <label for="password">Password</label>
@@ -509,12 +509,15 @@ PASSWORD_PAGE = """<!doctype html>
 """
 CREATE_PAGE = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CarolSync: choose a password</title>
+<title>Welcome to CarolSync</title>
 <link rel="icon" href="/ui/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/ui/app.css"></head>
 <body class="login"><form method="post" action="/login">
- <h1>CarolSync</h1>
- <p>Choose a password for this page. Anyone who opens it from now on needs it.</p>
+ <header class="brand welcome"><img src="/ui/favicon.svg" alt="" width="112" height="112">
+  <h1>Welcome to CarolSync</h1>
+  <p class="tagline">Your singing props, lip-synced to live radio.</p></header>
+ <p>First, choose a password for this page. You'll use it to sign in from any browser or phone on your
+  network.</p>
  <p class="err">{{error}}</p>
  <input name="username" value="carolsync" autocomplete="username" hidden>
  <label for="password">New password (at least {MIN_PASSWORD} characters)</label>
@@ -523,6 +526,6 @@ CREATE_PAGE = f"""<!doctype html>
  <label for="confirm">The same password again</label>
  <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="{MIN_PASSWORD}"
   maxlength="{MAX_PASSWORD}" required>
- <button type="submit">Save and continue</button>
+ <button type="submit">Save and get started</button>
 </form></body></html>
 """

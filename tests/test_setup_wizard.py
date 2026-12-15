@@ -410,7 +410,7 @@ def test_setup_app_first_visitor_chooses_the_password(tmp_path):
     assert c.get("/api/setup").status_code == 401
     assert c.get("/", headers={"Accept": "text/html"}, follow_redirects=False).headers["location"] == "/login"
     page = c.get("/login").text
-    assert "Choose a password" in page and "code" not in page.lower()        # no code to look up anywhere
+    assert "Welcome to CarolSync" in page and "code" not in page.lower()        # no code to look up anywhere
     short = c.post("/login", data={"password": "short", "confirm": "short"}, follow_redirects=False)
     assert short.status_code == 303 and "at+least+8" in short.headers["location"]
     other = c.post("/login", data={"password": PW, "confirm": PW + "x"}, follow_redirects=False)
@@ -428,7 +428,7 @@ def test_setup_app_second_visitor_needs_the_password(tmp_path):
     first, w = client(tmp_path)
     first.post("/login", data={"password": PW, "confirm": PW})
     second = TestClient(first.app, base_url="http://192.0.2.5:8020")
-    assert "Choose a password" not in second.get("/login").text
+    assert "Welcome to CarolSync" not in second.get("/login").text
     taken = second.post("/login", json={"password": "mine-instead!"})          # can't set a second one
     assert taken.status_code == 401 and second.get("/api/setup").status_code == 401
     assert second.post("/login", json={"password": PW}).status_code == 204
