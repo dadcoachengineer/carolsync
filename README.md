@@ -48,6 +48,8 @@ You need:
   A recent NVIDIA graphics card gives the best results; without one, CarolSync still works, with
   less accurate mouths.
 - **An internet radio station** to play between sequences, and the right to play it.
+- **FPP's After Hours Music plugin**, which plays CarolSync's stream on FPP's audio output. Install it
+  from FPP's Plugin Manager.
 - About half an hour for the first setup, most of it in xLights and FPP.
 
 ## How it works
@@ -73,8 +75,8 @@ git clone https://github.com/dadcoachengineer/carolsync && cd carolsync
 ./install.sh
 ```
 
-Before you start, in FPP, create one pixel overlay model per singing prop and a playlist that plays
-CarolSync's stream ([docs/fpp-setup.md](docs/fpp-setup.md)).
+Before you start, in FPP, create one pixel overlay model per singing prop, install the After Hours
+Music plugin, and make a playlist that starts it ([docs/fpp-setup.md](docs/fpp-setup.md)).
 
 `install.sh` makes `.env` with random passwords, picks the GPU or CPU build, starts CarolSync and
 prints a link. Open it in a browser and the setup wizard walks you through the rest:
