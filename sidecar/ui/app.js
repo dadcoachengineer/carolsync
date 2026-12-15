@@ -877,9 +877,9 @@ function wireAccess() {
     $("access-new-yes").disabled = true;
     try {
       const r = await accessCall("/api/access/token", {});
-      $("access-code").value = r.token;
-      $("access-code").type = "text"; $("access-show").textContent = "Hide";
-      say("access-msg", "New code saved. Give it to the scripts and tools that used the old one.", "ok");
+      $("access-code").value = r.token;            // stays hidden: Show or Copy when you need it (#64)
+      $("access-code").type = "password"; $("access-show").textContent = "Show";
+      say("access-msg", "New code saved. Show or Copy it, and give it to the scripts and tools that used the old one.", "ok");
     } catch (e) {
       say("access-msg", e.message, "err");
     } finally {

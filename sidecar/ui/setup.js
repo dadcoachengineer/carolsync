@@ -171,14 +171,9 @@ $("layout").addEventListener("change", async () => {
   try {
     const r = await api("/api/setup/layout", { xml: await file.text() });
     layoutProps = r.props;
-    const usable = layoutProps.filter((p) => p.usable).length;
     draft.props = layoutProps.filter((p) => p.usable && p.overlay && p.overlay.fits)
       .map((p) => ({ name: p.name, overlay: p.overlay.name, voice: "any" }));
-    let text = `${usable} of ${layoutProps.length} prop${layoutProps.length === 1 ? "" : "s"} with faces can sing.`;
-    if (usable && !draft.props.length) {
-      text += " None has an FPP overlay model with the same name, so none is ticked yet: tick each prop that sings, then pick its FPP model.";
-    }
-    say(out, text, usable ? (draft.props.length ? "ok" : "warn") : "warn");
+    matchedByName = draft.props.length > 0;
     renderProps();
   } catch (e) {
     say(out, e.message, "err");
@@ -230,7 +225,22 @@ function overlayPicker(p) {
   return sel;
 }
 
+let matchedByName = false;                        // did any prop find its FPP model by name on upload?
+
+function layoutSummary() {                         // the line above the props, kept in step with the ticks (#66)
+  const usable = layoutProps.filter((p) => p.usable).length, n = draft.props.length;
+  let text = `${usable} of ${layoutProps.length} prop${layoutProps.length === 1 ? "" : "s"} with faces can sing.`;
+  if (usable && !n) {
+    text += matchedByName ? " None is ticked: tick each prop that sings."
+      : " None has an FPP overlay model with the same name, so none is ticked yet: tick each prop that sings, then pick its FPP model.";
+  } else if (n) {
+    text += ` ${n} ticked.`;
+  }
+  say($("layout-result"), text, usable && n ? "ok" : "warn");
+}
+
 function renderProps() {
+  if (layoutProps.length) layoutSummary();
   const box = $("props");
   box.replaceChildren();
   for (const p of layoutProps) {

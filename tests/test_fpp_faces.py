@@ -100,6 +100,23 @@ def test_client_sizes_truncates_and_skips_repeats():
     s.shutdown()
 
 
+def test_model_names_with_spaces_are_written(monkeypatch):
+    """#69: a space (or a slash) in an FPP model name is percent-encoded in every URL."""
+    monkeypatch.setattr(sys.modules[__name__], "MODELS", [{"Name": "Caroler Left", "StartChannel": 1, "ChannelCount": 9},
+                                                           {"Name": "A/B", "StartChannel": 20, "ChannelCount": 9}])
+    Mock.log = []
+    s, host = server()
+    c = FPPClient(host, ["Caroler Left", "A/B"], log=lambda m: None)
+    c.ensure({"Caroler Left": 9, "A/B": 9})
+    c.write("Caroler Left", bytes(9))
+    c.teardown()
+    paths = [l[1] for l in Mock.log if l[1] != "/api/overlays/models"]
+    assert "/api/overlays/model/Caroler%20Left/state" in paths and "/api/overlays/model/A%2FB/state" in paths
+    assert "/api/overlays/model/Caroler%20Left/data" in paths and "/api/overlays/model/Caroler%20Left/clear" in paths
+    assert c.errors == 0
+    s.shutdown()
+
+
 def test_missing_overlay_is_fatal():
     s, host = server()
     c = FPPClient(host, ["CS_Prop1", "CS_Nope"])
