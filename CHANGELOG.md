@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Config schema (pydantic v2) for all of config.yaml. Errors name the key and the fix instead of a
+  KeyError traceback; unknown keys are warnings with a did-you-mean. Defaults are unchanged.
+- Overlays are checked against the face maps at startup: every overlay needs a face, and
+  `channel_count` must be at least nodes x 3 (previously the extra nodes were silently dropped).
+  Duplicate overlay names are an error; overlapping channel ranges and accent colors with no
+  matching submodel are warnings.
+- `python sidecar/check.py config.yaml` validates a config without starting the pipeline.
+- The sidecar exits with code 2 on config errors.
+- The default for `gate.playlists` is now `["CarolSync"]`, matching config.example.yaml.
+
 ## 0.1.0 (2026-12-14): first public release
 
 Extracted from a working home installation (three singing trees, holiday radio interstitial,

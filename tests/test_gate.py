@@ -51,7 +51,7 @@ def setup():
     threading.Thread(target=s.serve_forever, daemon=True).start()
     cfg = {"fpp": {"host": f"127.0.0.1:{s.server_address[1]}",
                    "overlays": [{"name": m["Name"], "channel_count": m["ChannelCount"]} for m in MODELS]},
-           "faces": {"maps": _demo_maps_file()}, "gate": {"playlists": ["Interstitial"]}}
+           "faces": {"maps": _demo_maps_file()}, "gate": {"playlists": ["CarolSync"]}}
     return s, Faces(cfg)
 
 
@@ -70,16 +70,16 @@ def test_gate_follows_playlist_and_fails_closed():
     assert states()[-3:] == [0, 0, 0] and not f.gate.open
     f.show("AI", 1.0); assert data_writes() == 0
 
-    STATE.update(playlist="Interstitial", status="playing"); f.gate.check()
+    STATE.update(playlist="CarolSync", status="playing"); f.gate.check()
     assert f.gate.open and states()[-3:] == [1, 1, 1]
     f.show("AI", 1.0); assert data_writes() == 3
 
-    STATE.update(playlist="Christmas"); LOG.clear(); f.gate.check()   # 6 PM show starts
+    STATE.update(playlist="Christmas"); LOG.clear(); f.gate.check()   # a sequenced show starts
     assert not f.gate.open and states() == [0, 0, 0]
     assert sum(1 for l in LOG if l[1].endswith("/clear")) == 3
     f.show("O", 1.0); assert data_writes() == 0
 
-    STATE.update(playlist="Interstitial"); f.gate.check(); assert f.gate.open
+    STATE.update(playlist="CarolSync"); f.gate.check(); assert f.gate.open
     STATE["up"] = False; f.gate.check()                                # FPP unreachable -> closed
     assert not f.gate.open
     STATE["up"] = True
@@ -88,13 +88,34 @@ def test_gate_follows_playlist_and_fails_closed():
 
 
 def test_reopen_rewrites_even_if_frame_unchanged():
-    STATE.update(playlist="Interstitial", status="playing", up=True)
+    STATE.update(playlist="CarolSync", status="playing", up=True)
     s, f = setup(); f.gate.check()
     f.show("rest", 0.0); n1 = data_writes()
     STATE["playlist"] = "Christmas"; f.gate.check()
-    STATE["playlist"] = "Interstitial"; f.gate.check()
+    STATE["playlist"] = "CarolSync"; f.gate.check()
     f.show("rest", 0.0)                                  # same pixels, but overlay was cleared
     assert data_writes() == n1 + 3
+    s.shutdown()
+
+
+def test_validated_config_drives_the_same_pipeline():
+    """the schema's filled-in dict (what the sidecar now reads) works end to end, voice tags included."""
+    import config as cfgmod
+    STATE.update(playlist="CarolSync", status="playing", up=True)
+    s = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    raw = {"upstream": {"url": "https://radio.example.com/s.mp3"}, "sync": {"face_offset_ms": 2000},
+           "faces": {"maps": _demo_maps_file()},
+           "fpp": {"host": f"127.0.0.1:{s.server_address[1]}",
+                   "overlays": [{"name": m["Name"], "channel_count": m["ChannelCount"],
+                                 "voice": v} for m, v in zip(MODELS, ("high", "low", "low"))]}}
+    model, warnings = cfgmod.validate(raw)
+    assert warnings == []
+    f = Faces(cfgmod.to_dict(model))
+    assert f.director.male == ["CS_Prop2", "CS_Prop3"] and f.director.female == ["CS_Prop1"]
+    f.gate.check(); assert f.gate.open
+    before = data_writes()
+    f.show("AI", 1.0); assert data_writes() == before + 3
     s.shutdown()
 
 
