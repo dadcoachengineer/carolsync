@@ -17,7 +17,14 @@ import json
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+
+
+def _model(name, what):
+    """the API path for one overlay model, its name percent-encoded: FPP allows spaces in names, and
+    http.client refuses a space in a path (#69)."""
+    return f"overlays/model/{urllib.parse.quote(name, safe='')}/{what}"
 
 
 def _req(method, url, body=None, timeout=4):
@@ -103,7 +110,7 @@ class FPPClient:
             if w and self.size[n] and w != self.size[n]:
                 self.log(f"[fpp] {n}: FPP has {self.size[n]} ch, rig renders {w}; "
                          f"writing the first {min(w, self.size[n])}")
-            _req("PUT", f"{self.base}/overlays/model/{n}/state", {"State": 1})
+            _req("PUT", f"{self.base}/{_model(n, 'state')}", {"State": 1})
         return dict(self.size)
 
     def write_all(self, bufs):
@@ -128,7 +135,7 @@ class FPPClient:
         b = buf[:n] if len(buf) >= n else buf + bytes(n - len(buf))
         if self.last.get(name) == b:
             return 200
-        code = self.conns[name].put(f"/api/overlays/model/{name}/data", b)
+        code = self.conns[name].put(f"/api/{_model(name, 'data')}", b)
         if code == 200:
             self.last[name] = b
         else:
@@ -153,11 +160,11 @@ class FPPClient:
         """enable overlays, or clear + disable them so the sequence owns the channels again."""
         for n in self.names:
             if not on:
-                _req("GET", f"{self.base}/overlays/model/{n}/clear")
-            _req("PUT", f"{self.base}/overlays/model/{n}/state", {"State": 1 if on else 0})
+                _req("GET", f"{self.base}/{_model(n, 'clear')}")
+            _req("PUT", f"{self.base}/{_model(n, 'state')}", {"State": 1 if on else 0})
         self.last.clear()
 
     def teardown(self):
         for n in self.names:
-            _req("GET", f"{self.base}/overlays/model/{n}/clear")
-            _req("PUT", f"{self.base}/overlays/model/{n}/state", {"State": 0})
+            _req("GET", f"{self.base}/{_model(n, 'clear')}")
+            _req("PUT", f"{self.base}/{_model(n, 'state')}", {"State": 0})
