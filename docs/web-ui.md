@@ -90,7 +90,8 @@ Open the "Config editor" card to see `config.yaml` as text, comments and all.
 
 - **Check** runs the same checks as `check.py`: errors with the key and the fix, unknown keys with
   a did-you-mean, the face maps. It also lists which changes apply live (sync offset, director,
-  colors, viseme settings) and which need `docker compose restart sidecar`.
+  colors, viseme settings) and which need a restart. After a save that needs one, **Restart now**
+  restarts the sidecar (see Connections).
 - **Save** checks first and refuses a config with errors. It also refuses if `config.yaml` changed
   on disk since you opened it, so a hand edit is never overwritten. It replaces the file in one
   step (a crash cannot leave it half written) and keeps the previous version as
@@ -125,6 +126,28 @@ user as owner, any setup that gives uid 10001 write access to the folder and `co
 Anyone who can open the page can change your config, so on a LAN keep the access code long and
 private. To keep the editor check-only, mount the folder read-only: in `compose.yaml`, change
 `./config:/config` to `./config:/config:ro`.
+
+## Connections
+
+The Connections card shows the radio station CarolSync listens to and the FPP it sends the faces to,
+each with how it is doing right now. Choose one to change it, Radarr style:
+
+- **Test** checks the new value without saving it. For the radio station it listens for a few
+  seconds and shows the station's name and song. For FPP it reads FPP's name and version, and lists
+  any of your props it has no overlay model for, and any playlist the faces wait for that it
+  doesn't have. **Find FPP** looks for FPP on this network, as the setup wizard does.
+- **Save** tests first. If the test fails or finds something missing, it says what and offers
+  **Save anyway**, for an FPP that is off for now or props you are about to add.
+- Saving changes that one line of `config.yaml` (comments and the rest of the file stay as they
+  are), through the config editor: the same checks, the same `config.yaml.bak`, and the same refusal
+  if the file changed since the page read it. It needs the same write access (see Saving above).
+  A `config.yaml` that writes the value some other way (on one line with its section, as a
+  multi-line value) is left alone: the page says to use the config editor.
+- Both settings take effect at the next start. **Restart now** stops CarolSync the way `docker
+  compose stop` does (the overlays are cleared), then starts it again in the same container. The
+  faces pause for a few seconds and the page reconnects by itself. Until then the tile shows the
+  value in use and the saved one. If `config.yaml` has errors (a hand edit, say), it refuses and
+  CarolSync keeps running: fix them in the config editor first.
 
 ## Connected apps
 
@@ -163,6 +186,11 @@ a token is set). Writes must be `Content-Type: application/json`.
 | `GET /api/config` | `config.yaml` as text (password masked), its `hash`, and whether saving is possible |
 | `POST /api/config/check` | `{"text": ...}`: the check result, with `live` and `restart` lists |
 | `PUT /api/config` | `{"text": ..., "base": <hash>}`: save. 409 if the file changed, 403 if read-only, 422 with the problems if it has errors |
+| `GET /api/connections` | The radio station and FPP address: saved `value`, the `running` one, and `restart` when they differ; the `hash` to save with |
+| `POST /api/connections/test` | `{"name": "stream" or "fpp", "value"}`: test it without saving |
+| `POST /api/connections/fpp/find` | FPP systems answering on this network: `{"found": [{"host", "name", "version"}]}` |
+| `PUT /api/connections` | `{"name", "value", "base": <hash>}`: change that one value. 409 if the file changed or the value isn't on a line the page can change, 422 with the problems if the result has errors |
+| `POST /api/restart` | Restart the sidecar cleanly, to use settings that need it. 409 with the reason if `config.yaml` would not load |
 | `GET /api/pair` | Connection requests waiting for an answer, and the connected apps |
 | `POST /api/pair/decide`, `POST /api/pair/remove` | `{"id", "allow": true, "code"}` answers a request (`"allow": false` needs no code); `{"id"}` removes a connected app |
 | `POST /api/pair/add` | `{"name"}` makes a key for an app that can't ask; the answer holds it, once, as `token` |

@@ -22,6 +22,12 @@ HTTP status server: FastAPI on uvicorn in a background thread (server.host:serve
   POST /api/config/check  {"text"}: check.py's checks plus which changes apply live / need a restart
   PUT  /api/config        {"text", "base"}: save (config_editor.py); 409 if the file changed since
                           read, 403 if read-only, 422 with the problems if it has errors
+  GET  /api/connections          the radio station and FPP address: saved, running, waiting for a restart
+  POST /api/connections/test     {"name": "stream"|"fpp", "value"}: the setup wizard's check of it
+  POST /api/connections/fpp/find FPPs answering on this network
+  PUT  /api/connections          {"name", "value", "base"}: change that one value (connections.py)
+  POST /api/restart              restart the sidecar cleanly, to use settings that need it; 409 with the
+                                 reason when config.yaml would not load
   GET  /api/logs?since=N  log lines after sequence number N (logs.Tail, secrets masked); with a tail,
                           /events also sends the last LOG_BACKLOG lines on connect and then "log"
                           events with new lines
@@ -47,6 +53,7 @@ import setup_wizard
 from pairing import DEVICE_ROUTES, PairingError
 from version import __version__
 from config_editor import MAX_BYTES, EditorError
+from connections import ConnectionsError
 
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 MAX_STREAMS = 8
@@ -152,14 +159,17 @@ def _esc(v):
 
 
 def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, faces_interval_s=0.1, sync=None,
-             editor=None, tail=None, layout=None, pairing=None):
+             editor=None, tail=None, layout=None, pairing=None, connections=None, restart=None):
     """snapshot: callable returning a Telemetry snapshot dict. token: CAROLSYNC_TOKEN or None (see auth.py).
     faces: optional callable returning Telemetry.faces_view(), streamed for the face preview.
     sync: optional SyncControl, for the sync slider (/api/sync).
     editor: optional ConfigEditor, for the config editor (/api/config).
     tail: optional logs.Tail, for the log tail (/api/logs and "log" events).
     layout: optional callable returning Telemetry.faces_layout(), for /api/faces/layout.
-    pairing: optional pairing.Pairing, for /api/pair/* (connecting the FPP plugin)."""
+    pairing: optional pairing.Pairing, for /api/pair/* (connecting the FPP plugin).
+    connections: optional connections.Connections, for the Connections card (/api/connections).
+    restart: optional callable that restarts the sidecar cleanly, for /api/restart. It returns None, or
+    why it won't (shown to the user)."""
     app = FastAPI(title="CarolSync", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.stopping = threading.Event()
     app.state.streams = 0
@@ -276,6 +286,56 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
             except EditorError as e:
                 return refused(e)
             return JSONResponse(result, status_code=200 if result["ok"] else 422)
+
+    if connections is not None:
+        def conn_refused(e):
+            return JSONResponse({"error": str(e)}, status_code=e.status)
+
+        async def conn_body(request):
+            try:
+                body = json.loads(await auth.read_capped(request, 8192))
+            except auth.TooLarge:
+                raise ConnectionsError("request too large", 413)
+            except ValueError:
+                raise ConnectionsError("body must be JSON")
+            if not isinstance(body, dict) or body.get("name") not in ("stream", "fpp") or \
+                    not isinstance(body.get("value"), str):
+                raise ConnectionsError('expected {"name": "stream" or "fpp", "value": ...}')
+            return body
+
+        @app.get("/api/connections")
+        def get_connections():
+            return connections.read()
+
+        @app.post("/api/connections/test")
+        async def test_connection(request: Request):
+            try:
+                body = await conn_body(request)
+            except ConnectionsError as e:
+                return conn_refused(e)
+            fn = connections.test_stream if body["name"] == "stream" else connections.test_fpp
+            return await run_in_threadpool(fn, body["value"])         # network: up to a few seconds
+
+        @app.post("/api/connections/fpp/find")
+        async def find_fpp():
+            return await run_in_threadpool(connections.find)
+
+        @app.put("/api/connections")
+        async def save_connection(request: Request):
+            try:
+                body = await conn_body(request)
+                result = await run_in_threadpool(connections.save, body["name"], body["value"], body.get("base"))
+            except ConnectionsError as e:
+                return conn_refused(e)
+            return JSONResponse(result, status_code=200 if result["ok"] else 422)
+
+    if restart is not None:
+        @app.post("/api/restart")
+        def do_restart():
+            why = restart()
+            if why:
+                return JSONResponse({"error": why}, status_code=409)
+            return {"ok": True, "restarting": True}
 
     @app.get("/events")
     async def events(request: Request):

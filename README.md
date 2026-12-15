@@ -156,7 +156,8 @@ PyTorch, `analysis.mode: midside`).
 
 ## Day to day
 
-- **Web UI:** live status, every prop as it looks in your show, a sync slider and a config editor.
+- **Web UI:** live status, every prop as it looks in your show, a sync slider, the radio station
+  and FPP settings with Test and Restart, and a config editor.
   [docs/web-ui.md](docs/web-ui.md)
 - **In FPP:** the [CarolSync FPP plugin](https://github.com/dadcoachengineer/fpp-plugin-carolsync)
   shows the same status, each prop and the sync control inside FPP. To connect it, press Connect in
@@ -211,7 +212,6 @@ PyTorch, `analysis.mode: midside`).
 
 ## Roadmap
 
-- **Next:** Remote Falcon.
 - **Later:** lyric-aligned mouths from synced lyrics where available.
 
 ## Development

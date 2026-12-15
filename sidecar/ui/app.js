@@ -292,7 +292,17 @@ function showCheck(r, savedMsg) {
     if (r.unchanged) out.push(el("p", "No changes from config.yaml on disk.", "muted"));
     else if (!savedMsg) out.push(el("p", "No errors.", "ok"));
     if (r.live.length) out.push(list("Applies live (within about 2 s of saving)", r.live, ""));
-    if (r.restart.length) out.push(list("Needs a restart (docker compose restart sidecar)", r.restart, "warn"));
+    if (r.restart.length) out.push(list("Needs a restart", r.restart, "warn"));
+    if (savedMsg && r.restart.length) {
+      const b = el("button", "Restart now", "primary"), row = el("div", null, "row"), said = el("span", "", "small");
+      b.type = "button";
+      b.addEventListener("click", () => {
+        b.disabled = true;
+        restartNow((msg, cls) => { said.textContent = msg; said.className = `small ${cls}`; b.disabled = cls !== "err"; });
+      });
+      row.append(b, said);
+      out.push(row);
+    }
   }
   $("cfg-result").replaceChildren(...out);
 }
@@ -437,6 +447,8 @@ function render(msg) {
   renderProps(s);
   if (msg.sync) showSync(msg.sync);
   if (msg.pairing) renderPairing(msg.pairing);
+  conn.health = msg.health;
+  connHealth();
 }
 
 // ---- connected apps: allow or deny a pairing request, remove a device (pairing.py) ----
@@ -534,12 +546,229 @@ $("key-form").addEventListener("submit", async (ev) => {
   }
 });
 
+// ---- connections: the radio station and FPP, tested and saved one value at a time (connections.py) ----
+
+const CONN = {
+  stream: {
+    title: "Radio station", label: "Stream address", placeholder: "https://radio.example.com/stream.mp3",
+    help: "The station's own stream address, often ending in .mp3 or .aac. CarolSync listens to it and passes it on, delayed, to your listeners.",
+    check: "audio",
+  },
+  fpp: {
+    title: "FPP", label: "FPP's name or IP address", placeholder: "fpp.local",
+    help: "The Falcon Player that runs your show. CarolSync sends the faces to its overlay models and opens the faces while your CarolSync playlist plays.",
+    check: "fpp",
+  },
+};
+const conn = { data: null, health: null, tiles: null, open: null, force: false, restarting: false };
+
+async function connCall(method, url, body) {
+  const r = await fetch(url, {
+    method, headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (r.status === 401) { window.location.assign("/login"); throw new Error("signed out"); }
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+}
+
+function shownValue(name, v) {
+  if (!v) return "not set";
+  if (name !== "stream") return v;
+  try { const u = new URL(v); return u.host + u.pathname; } catch (_) { return v; }   // never shows a user:password@
+}
+
+const RESTART_TEXT = "A saved change is used after a restart. The faces pause for a few seconds.";
+
+function renderConnections() {          // rebuilt only when the settings change; the status updates in place
+  const d = conn.data;
+  if (!d) return;
+  $("conn-card").hidden = false;
+  conn.tiles = {};
+  $("conn-tiles").replaceChildren(...Object.entries(CONN).map(([name, c]) => {
+    const it = d[name];
+    const tile = el("button", null, "conn-tile");
+    tile.type = "button";
+    const status = el("span", "", "muted small");
+    tile.append(el("span", c.title, "name"), el("span", shownValue(name, it.restart ? it.running : it.value), "value"));
+    if (it.restart) tile.append(el("span", `Changed to ${shownValue(name, it.value)}; used after a restart.`, "warn small"));
+    else tile.append(status);
+    tile.append(el("span", "Change", "edit"));
+    tile.addEventListener("click", () => connOpen(name));
+    conn.tiles[name] = { tile, status, waiting: it.restart };
+    return tile;
+  }));
+  const waiting = d.stream.restart || d.fpp.restart;
+  $("conn-restart").hidden = !waiting;
+  if (waiting && !conn.restarting) { $("conn-restart-text").textContent = RESTART_TEXT; $("conn-restart-btn").disabled = false; }
+  connHealth();
+}
+
+function connHealth() {
+  if (!conn.tiles || !conn.health) return;
+  for (const [name, t] of Object.entries(conn.tiles)) {
+    const check = conn.health.checks[CONN[name].check];
+    if (!check) continue;
+    t.tile.className = "conn-tile" + (t.waiting ? "" : check.ok ? " ok" : " bad");
+    t.status.textContent = CHECK_TEXT[CONN[name].check](check).replace(/^[^:]+: /, "");
+  }
+}
+
+async function connLoad() {
+  try {
+    const { status, body } = await connCall("GET", "/api/connections");
+    if (status === 404) return;                                  // an older sidecar, or no editor
+    if (status !== 200) { $("conn-err").textContent = body.error || `failed (${status})`; return; }
+    conn.data = body;
+    $("conn-err").textContent = "";
+    renderConnections();
+  } catch (e) { if (e.message !== "signed out") $("conn-err").textContent = "No connection to the sidecar."; }
+}
+
+function connSay(...nodes) { $("conn-result").replaceChildren(...nodes); }
+
+function connButtons(busy) {
+  ["conn-test", "conn-save", "conn-find", "conn-value"].forEach((id) => { $(id).disabled = busy; });
+}
+
+function connOpen(name) {
+  const c = CONN[name], it = conn.data[name];
+  conn.open = name; conn.force = false;
+  $("conn-title").textContent = c.title;
+  $("conn-help").textContent = c.help;
+  $("conn-label").textContent = c.label;
+  $("conn-value").value = it.value || "";
+  $("conn-value").placeholder = c.placeholder;
+  $("conn-find").hidden = name !== "fpp";
+  $("conn-found").hidden = true;
+  $("conn-found").replaceChildren();
+  $("conn-save").hidden = !conn.data.writable;
+  $("conn-save").textContent = "Save";
+  $("conn-restart-now").hidden = true;
+  $("conn-test").hidden = false;
+  $("conn-cancel").textContent = "Cancel";
+  connButtons(false);
+  connSay(...(conn.data.writable ? [] : [el("p", `Can't save here: ${conn.data.readonly_reason} Test still works.`, "warn")]));
+  $("conn-dialog").showModal();
+  $("conn-value").focus();
+}
+
+function testResult(name, r) {
+  if (!r.ok) return [el("p", r.error, "err")];
+  if (name === "stream") {
+    const what = [r.name, r.title ? `Now playing: ${r.title}` : null].filter(Boolean).join(". ");
+    return [el("p", `Works${what ? `: ${what}` : ""}.`, "ok")];
+  }
+  const out = [el("p", `Found ${r.name}, FPP ${r.version}, with ${r.models} overlay model${r.models === 1 ? "" : "s"}.`, "ok")];
+  if (r.missing_props.length) out.push(list("Props this FPP has no overlay model for (they stay dark):", r.missing_props, "warn"));
+  if (r.missing_playlists.length) out.push(list("Playlists this FPP doesn't have (the faces wait for one):", r.missing_playlists, "warn"));
+  return out;
+}
+
+async function connTest() {
+  const name = conn.open;
+  connSay(el("p", name === "stream" ? "Listening to the stream..." : "Asking FPP...", "muted"));
+  const { status, body } = await connCall("POST", "/api/connections/test", { name, value: $("conn-value").value });
+  if (status !== 200) { connSay(el("p", body.error || `failed (${status})`, "err")); return null; }
+  connSay(...testResult(name, body));
+  return body;
+}
+
+async function connSave() {
+  const name = conn.open;
+  connButtons(true);
+  try {
+    if (!conn.force) {
+      const t = await connTest();
+      if (!t || conn.open !== name) return;
+      const warned = t.ok && name === "fpp" && (t.missing_props.length || t.missing_playlists.length);
+      if (!t.ok || warned) {
+        conn.force = true;
+        $("conn-save").textContent = "Save anyway";
+        $("conn-result").append(el("p", t.ok ? "Save anyway if you'll add them in FPP next."
+          : "Save anyway if it is only off for now.", "muted small"));
+        return;
+      }
+    }
+    const { status, body } = await connCall("PUT", "/api/connections", { name, value: $("conn-value").value, base: conn.data.hash });
+    if (conn.open !== name) { await connLoad(); return; }      // closed meanwhile: the tiles still show it
+    if (status === 200 && body.saved) {
+      connSay(el("p", "Saved. CarolSync uses it after a restart; the faces pause for a few seconds.", "ok"));
+      $("conn-save").hidden = true; $("conn-test").hidden = true;
+      $("conn-restart-now").hidden = false;
+      $("conn-cancel").textContent = "Later";
+      await connLoad();
+    } else if (status === 200) {
+      connSay(el("p", "That is already the setting.", "muted"));
+      await connLoad();
+    } else if (status === 422) {
+      connSay(list("Not saved:", body.errors || [], "err"));
+    } else {
+      connSay(el("p", body.error || `failed (${status})`, "err"));
+      if (status === 409) await connLoad();                  // the next Save uses the file as it is now
+    }
+  } catch (e) {
+    if (e.message !== "signed out") connSay(el("p", "No connection to the sidecar; not saved.", "err"));
+  } finally {
+    connButtons(false);
+  }
+}
+
+async function restartNow(say) {
+  try {
+    const { status, body } = await connCall("POST", "/api/restart", {});
+    if (status !== 200) { say(body.error || `failed (${status})`, "err"); return; }
+    conn.restarting = true;
+    say("Restarting. This page reconnects by itself in a few seconds.", "muted");
+  } catch (e) { if (e.message !== "signed out") say("No connection to the sidecar.", "err"); }
+}
+
+function bannerSay(msg, cls) {
+  $("conn-restart").hidden = false;
+  $("conn-restart-text").textContent = msg;
+  $("conn-restart-btn").disabled = cls !== "err";
+}
+
+function wireConnections() {
+  $("conn-form").addEventListener("submit", (ev) => { ev.preventDefault(); if (!$("conn-save").hidden) connSave(); });
+  $("conn-value").addEventListener("input", () => { conn.force = false; $("conn-save").textContent = "Save"; });
+  $("conn-test").addEventListener("click", async () => {
+    connButtons(true);
+    try { await connTest(); } catch (e) { if (e.message !== "signed out") connSay(el("p", "No connection to the sidecar.", "err")); }
+    finally { connButtons(false); }
+  });
+  $("conn-cancel").addEventListener("click", () => $("conn-dialog").close());
+  $("conn-dialog").addEventListener("close", () => { $("conn-test").hidden = false; conn.open = null; });
+  $("conn-find").addEventListener("click", async () => {
+    const ul = $("conn-found");
+    connButtons(true);
+    connSay(el("p", "Looking for FPP on this network...", "muted"));
+    try {
+      const { body } = await connCall("POST", "/api/connections/fpp/find", {});
+      const found = body.found || [];
+      connSay(...(found.length ? [] : [el("p", "No FPP answered. Type its address.", "warn")]));
+      ul.replaceChildren(...found.map((f) => {
+        const li = el("li"), b = el("button", `${f.name} (${f.host}), FPP ${f.version}`);
+        b.type = "button";
+        b.addEventListener("click", () => { $("conn-value").value = f.host; ul.hidden = true; connSay(); conn.force = false; });
+        li.append(b);
+        return li;
+      }));
+      ul.hidden = !found.length;
+    } catch (e) { if (e.message !== "signed out") connSay(el("p", "No connection to the sidecar.", "err")); }
+    finally { connButtons(false); }
+  });
+  $("conn-restart-now").addEventListener("click", () => { $("conn-dialog").close(); $("conn-restart-btn").disabled = true; restartNow(bannerSay); });
+  $("conn-restart-btn").addEventListener("click", () => { $("conn-restart-btn").disabled = true; restartNow(bannerSay); });
+}
+
 function connect() {
   const es = new EventSource("/events");
   es.addEventListener("open", () => {
     $("conn").textContent = "";
     logs.lines = []; $("log").replaceChildren();          // each connection resends the recent lines
     faceLayout.asked = false; faceLayout.map = null;      // a restart may bring new face maps
+    conn.restarting = false;
+    connLoad();                                           // and new connection settings
   });
   es.addEventListener("log", (e) => logAdd(JSON.parse(e.data).lines));
   es.addEventListener("status", (e) => render(JSON.parse(e.data)));
@@ -560,5 +789,6 @@ function connect() {
 
 wireSync();
 wireConfig();
+wireConnections();
 wireLogs();
 connect();

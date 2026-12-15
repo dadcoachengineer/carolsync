@@ -89,6 +89,37 @@
       <div id="log" class="log" role="log" tabindex="0" aria-label="Recent log lines"></div>
     </section>
 
+    <section id="conn-card" class="card wide" hidden>
+      <h2>Connections <span class="tip" tabindex="0" role="note" aria-label="Help: connections"
+        data-tip="Where CarolSync listens to the radio, and the FPP it sends the faces to. Choose one to change it; Save tests it first. A change is used after a restart.">?</span></h2>
+      <div id="conn-tiles" class="conn-tiles"></div>
+      <div id="conn-restart" class="row conn-restart" hidden aria-live="polite">
+        <p id="conn-restart-text">A saved change is used after a restart. The faces pause for a few seconds.</p>
+        <button id="conn-restart-btn" type="button" class="primary">Restart now</button>
+      </div>
+      <p id="conn-err" class="err small" role="alert"></p>
+    </section>
+
+    <dialog id="conn-dialog" class="conn-dialog" aria-labelledby="conn-title">
+      <form id="conn-form" method="dialog">
+        <h3 id="conn-title"></h3>
+        <p id="conn-help" class="muted small"></p>
+        <label id="conn-label" for="conn-value" class="field"></label>
+        <div class="row">
+          <input id="conn-value" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button id="conn-find" type="button" hidden>Find FPP</button>
+        </div>
+        <ul id="conn-found" class="pick" hidden></ul>
+        <div id="conn-result" class="result" aria-live="polite"></div>
+        <div class="row nav">
+          <button id="conn-test" type="button">Test</button>
+          <button id="conn-save" type="submit" class="primary">Save</button>
+          <button id="conn-restart-now" type="button" class="primary" hidden>Restart now</button>
+          <button id="conn-cancel" type="button">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+
     <section id="pair-card" class="card wide" hidden>
       <h2>Connected apps <span class="tip" tabindex="0" role="note" aria-label="Help: connected apps"
         data-tip="Apps you allowed to talk to CarolSync, such as the FPP plugin. Each has its own key; Remove takes it away without changing your access code.">?</span></h2>
