@@ -16,6 +16,10 @@
 - Face preview in the web UI: each prop drawn with its current mouth shape (all ten Papagayo
   shapes), openness as brightness, eyes and outline dimming, ten times a second over a light
   `faces` event (`Telemetry.faces_view()`).
+- Sync slider in the web UI and `GET`/`PUT /api/sync`: sets the running `sync.face_offset_ms`
+  at once (0 to 10000 ms), logged as `[sync]`, with the low-budget warning. It is not written to
+  config.yaml; the page shows the file's value and the line to copy. The last change wins: editing
+  `face_offset_ms` in config.yaml replaces a web value. Writes to `/api/` must be JSON.
 
 ### Changed
 

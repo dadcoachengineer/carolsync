@@ -345,3 +345,69 @@ def test_sidecar_server_streams_faces(monkeypatch):
                     break
     finally:
         srv.stop()
+
+
+# ---- /api/sync ----
+
+def sync_app(token=None):
+    from sync_control import SyncControl
+    sync = {"face_offset": 2.0, "delay_ms": 2500}
+    ctl = SyncControl(sync, 2000, 2.0)
+    return make_app(lambda: HEALTHY, token=token, sync=ctl, interval_s=0.01), sync
+
+
+def test_api_sync_get_and_put():
+    app, sync = sync_app()
+    c = TestClient(app, base_url="http://127.0.0.1:8020")
+    assert c.get("/api/sync").json()["face_offset_ms"] == 2000
+    r = c.put("/api/sync", json={"face_offset_ms": 2150})
+    assert r.status_code == 200 and r.json()["face_offset_ms"] == 2150 and r.json()["source"] == "web"
+    assert sync["face_offset"] == 2.15
+
+
+@pytest.mark.parametrize("kwargs, code", [
+    ({"json": {"face_offset_ms": -5}}, 400),
+    ({"json": {"face_offset_ms": "2000"}}, 400),
+    ({"json": {"offset": 2000}}, 400),
+    ({"json": [2000]}, 400),
+    ({"content": b"{not json", "headers": {"Content-Type": "application/json"}}, 400),
+    ({"content": b"face_offset_ms=2100", "headers": {"Content-Type": "application/x-www-form-urlencoded"}}, 415),
+    ({"content": b'{"face_offset_ms": 2100}', "headers": {"Content-Type": "text/plain"}}, 415),
+])
+def test_api_sync_rejects(kwargs, code):
+    app, sync = sync_app()
+    r = TestClient(app, base_url="http://127.0.0.1:8020").put("/api/sync", **kwargs)
+    assert r.status_code == code and "error" in r.json()
+    assert sync["face_offset"] == 2.0
+
+
+def test_api_sync_needs_the_token_and_same_origin():
+    app, sync = sync_app(token="sync-test-token-0123456789")
+    c = TestClient(app, base_url="http://cs.lan:8020")
+    assert c.get("/api/sync").status_code == 401
+    assert c.put("/api/sync", json={"face_offset_ms": 2100}).status_code == 401
+    auth_h = {"Authorization": "Bearer sync-test-token-0123456789"}
+    r = c.put("/api/sync", json={"face_offset_ms": 2100}, headers={**auth_h, "Origin": "https://evil.example"})
+    assert r.status_code == 403 and sync["face_offset"] == 2.0
+    assert c.put("/api/sync", json={"face_offset_ms": 2100}, headers=auth_h).status_code == 200
+    assert sync["face_offset"] == 2.1
+
+
+def test_api_sync_absent_without_a_control():
+    c = TestClient(make_app(lambda: HEALTHY), base_url="http://127.0.0.1:8020")
+    assert c.get("/api/sync").status_code == 404
+
+
+def test_status_events_carry_sync():
+    from sync_control import SyncControl
+    holder = {}
+
+    def snapshot():
+        holder["app"].state.stopping.set()                    # one status event, then the stream ends
+        return HEALTHY
+
+    holder["app"] = make_app(snapshot, sync=SyncControl({"face_offset": 2.0, "delay_ms": 2500}, 2000, 2.0))
+    with TestClient(holder["app"], base_url="http://127.0.0.1:8020").stream("GET", "/events") as r:
+        body = "".join(r.iter_text())
+    ev = json.loads(next(b for b in body.split("\n\n") if b.startswith("event: status")).split("data: ", 1)[1])
+    assert ev["sync"]["face_offset_ms"] == 2000 and ev["sync"]["config_face_offset_ms"] == 2000

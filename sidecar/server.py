@@ -12,6 +12,9 @@ HTTP status server: FastAPI on uvicorn in a background thread (server.host:serve
   GET /events    Server-Sent Events: "status" once a second, {"status", "health", "auth"}; and, when a
                  faces callable is given, "faces" ten times a second, {"props", "director"}, for the
                  face preview. At most MAX_STREAMS at once; streams end when the server stops.
+  GET /api/sync  the running face_offset_ms and what config.yaml says (sync_control.py); when a
+  PUT /api/sync  SyncControl is given. PUT {"face_offset_ms": n} applies n at once (0..10000).
+                 Status events then carry "sync" too.
 
 A failure to bind (port in use) is logged and the pipeline keeps running: the lights matter more
 than the status page, and a dead /healthz is itself the signal.
@@ -130,9 +133,10 @@ def _esc(v):
     return str(v).replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
 
 
-def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, faces_interval_s=0.1):
+def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, faces_interval_s=0.1, sync=None):
     """snapshot: callable returning a Telemetry snapshot dict. token: CAROLSYNC_TOKEN or None (see auth.py).
-    faces: optional callable returning Telemetry.faces_view(), streamed for the face preview."""
+    faces: optional callable returning Telemetry.faces_view(), streamed for the face preview.
+    sync: optional SyncControl, for the sync slider (/api/sync)."""
     app = FastAPI(title="CarolSync", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.stopping = threading.Event()
     app.state.streams = 0
@@ -157,7 +161,28 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
     def status_event():
         snap = snapshot()
         ok, checks = health(snap, stale_s)
-        return sse("status", {"status": snap, "health": {"ok": ok, "checks": checks}, "auth": token is not None})
+        payload = {"status": snap, "health": {"ok": ok, "checks": checks}, "auth": token is not None}
+        if sync is not None:
+            payload["sync"] = sync.state()
+        return sse("status", payload)
+
+    if sync is not None:
+        @app.get("/api/sync")
+        def get_sync():
+            return sync.state()
+
+        @app.put("/api/sync")
+        async def put_sync(request: Request):
+            try:
+                body = await request.json()
+            except ValueError:
+                return JSONResponse({"error": "body must be JSON"}, status_code=400)
+            if not isinstance(body, dict) or "face_offset_ms" not in body:
+                return JSONResponse({"error": 'expected {"face_offset_ms": <milliseconds>}'}, status_code=400)
+            try:
+                return sync.from_web(body["face_offset_ms"])
+            except ValueError as e:
+                return JSONResponse({"error": str(e)}, status_code=400)
 
     @app.get("/events")
     async def events(request: Request):

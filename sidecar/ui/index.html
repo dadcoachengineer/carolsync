@@ -29,6 +29,24 @@
       <ul id="checks" class="checks"></ul>
     </section>
 
+    <section id="sync-card" class="card" hidden>
+      <h2>Sync</h2>
+      <p class="big"><output id="sync-ms" for="sync-range">-</output> ms <span id="sync-src" class="muted small"></span></p>
+      <input id="sync-range" type="range" min="0" max="10000" step="10" aria-label="Face offset in milliseconds">
+      <div class="nudge" role="group" aria-label="Nudge face offset">
+        <button type="button" data-step="-100">-100</button>
+        <button type="button" data-step="-10">-10</button>
+        <input id="sync-input" type="number" min="0" max="10000" step="10" aria-label="Face offset in milliseconds">
+        <button type="button" data-step="10">+10</button>
+        <button type="button" data-step="100">+100</button>
+      </div>
+      <p class="muted small">Mouths move before the sound: add. After the sound: subtract. Applies at once.</p>
+      <p id="sync-note" class="muted small"></p>
+      <p id="sync-warn" class="warn small" hidden></p>
+      <p id="sync-err" class="err small" role="alert"></p>
+      <button id="sync-reset" type="button" class="link" hidden></button>
+    </section>
+
     <section class="card wide">
       <h2>Pipeline</h2>
       <dl id="stats" class="stats"></dl>

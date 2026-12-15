@@ -199,3 +199,14 @@ def test_offset_below_separator_latency_warns(monkeypatch):
     sync = {"face_offset": 2.0, "delay_ms": 500}
     sidecar.apply_live({"sync": {"face_offset_ms": 1000}}, ["sync.face_offset_ms"], None, None, sync, 2.0)
     assert sync["face_offset"] == 1.0 and seen and seen[0][0] == "warning" and "below separator latency" in seen[0][1]
+
+
+def test_apply_config_applies_and_tells_the_sync_control():
+    import sidecar
+    from sync_control import SyncControl
+    sync = {"face_offset": 2.0, "delay_ms": 2500}
+    control = SyncControl(sync, 2000, 2.0)
+    control.from_web(2400)
+    sidecar.apply_config({"sync": {"face_offset_ms": 2100}}, ["sync.face_offset_ms"], None, None, sync, 2.0, control)
+    assert sync["face_offset"] == 2.1 and control.state()["config_face_offset_ms"] == 2100
+    assert control.state()["source"] == "config"

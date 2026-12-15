@@ -13,9 +13,18 @@ Measure where your audience is (the street, or a car tuned to your FM station), 
 
 1. Play the interstitial with a song that has clear, hard consonants (p, b, m) and a solo lead.
 2. Watch the mouths close on those consonants. Closures are the easiest thing to judge.
-3. Change `face_offset_ms` by 200 ms and save. The sidecar picks it up within about 2 s
-   (`[config] applied live: sync.face_offset_ms ...` in the log); no restart. Watch again.
-4. Once the direction is clear, close in with 100 ms then 50 ms steps.
+3. Change `face_offset_ms` by 200 ms. Either:
+   - in the web UI's Sync card (the +100 and -100 buttons, or type a value): applies at once.
+     From a phone at the audience position this needs `server.host` on your LAN and
+     `CAROLSYNC_TOKEN` set (README, Security notes); or
+   - in `config.yaml`: save, and the sidecar picks it up within about 2 s
+     (`[config] applied live: sync.face_offset_ms ...` in the log). No restart either way.
+
+   Watch again.
+4. Once the direction is clear, close in with 100 ms then 50 ms steps (the +10 buttons go finer).
+5. If you used the web UI, copy the final value into `config.yaml` under `sync:`. The web UI never
+   writes the file (the config folder is mounted read-only), and a restart goes back to what the
+   file says. The Sync card shows both values until they match.
 
 People tolerate mouths a little early better than late, so if you are between two values,
 take the larger one.

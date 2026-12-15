@@ -50,6 +50,18 @@ meter { width: 6rem; vertical-align: middle; }
 .faces figure.dark svg { opacity: .25; }
 .dim { opacity: .5; }
 
+.big { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+input[type=range] { width: 100%; accent-color: var(--accent); margin: .4rem 0 .6rem; }
+.nudge { display: grid; grid-template-columns: auto auto minmax(4.5rem, 1fr) auto auto; gap: .4rem; margin-bottom: .5rem; }
+.nudge button, .nudge input { font: inherit; padding: .35rem .6rem; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); }
+.nudge button { cursor: pointer; }
+.nudge button:hover { border-color: var(--accent); }
+.nudge input { min-width: 0; width: 100%; text-align: right; font-variant-numeric: tabular-nums; }
+.warn { color: var(--warn); }
+.err { color: var(--bad); }
+.err:empty { display: none; }
+
 body.login { display: grid; place-items: center; min-height: 100vh; }
 body.login form { background: var(--card); padding: 2rem; border-radius: 10px; min-width: 18rem; }
 body.login h1 { margin-bottom: 1rem; }
