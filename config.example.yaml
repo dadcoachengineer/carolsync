@@ -49,6 +49,7 @@ analysis:
     min_hold_ms: 110           # raise to calm a jittery mouth, lower for crisper articulation
     vote_ms: 100
     min_template_score: 0.35
+    hold_vowel: true           # a sung note keeps its vowel instead of dropping to etc mid-note
     attack_ms: 30
     release_ms: 70
   energy:

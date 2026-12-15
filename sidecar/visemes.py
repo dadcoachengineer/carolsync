@@ -8,6 +8,7 @@ Classifier (numpy only):
   3. LPC formants F1/F2 on voiced frames -> vowel family -> AI / E / O / U / etc
   4. unvoiced energy, bright spectrum  -> FV or etc ; short dips inside a phrase -> MBP
   5. minimum hold time + majority vote -> no flicker
+  6. a sung note keeps its vowel: a voiced frame the templates can't place holds the run's last vowel
 Shapes are the xLights Papagayo set used by face_maps.json.
 
 Separators feed it the vocal:
@@ -194,6 +195,10 @@ class VisemeClassifier:
         self.hold = max(1, int(c.get("min_hold_ms", 110) / frame_ms))
         self.vote = collections.deque(maxlen=max(1, int(c.get("vote_ms", 100) / frame_ms)))
         self.min_score = c.get("min_template_score", 0.35)
+        # a sung note keeps its vowel: a frame the templates can't place holds the last vowel they
+        # did place in this run, instead of falling to etc. A dip or an unvoiced frame ends the run.
+        self.hold_vowel = bool(c.get("hold_vowel", True))
+        self.run_vowel = None
         self.a = 1 - math.exp(-frame_ms / max(1, c.get("attack_ms", 30)))
         self.r = 1 - math.exp(-frame_ms / max(1, c.get("release_ms", 70)))
         self.active = False
@@ -234,6 +239,7 @@ class VisemeClassifier:
         v, f0 = pitch(self.buf)
         if not self.active:
             self.gap += 1
+            self.run_vowel = None
             # a short dip inside a phrase = lips meeting; a long one = mouth at rest
             raw = "MBP" if self.gap <= max(2, int(120 / self.frame_ms)) else "rest"
             fs = []
@@ -245,11 +251,16 @@ class VisemeClassifier:
                     fs, raw = [], "etc"
                 else:
                     raw, score = vowel_by_template(env)
-                    if score < self.min_score:
+                    if score >= self.min_score:
+                        self.run_vowel = raw
+                    elif self.hold_vowel and self.run_vowel is not None:
+                        raw = self.run_vowel
+                    else:
                         raw = "etc"
                     fs = harmonic_formants(self.buf, f0)   # diagnostics only
             else:
                 fs = []
+                self.run_vowel = None
                 spec = np.abs(np.fft.rfft(self.buf * np.hanning(len(self.buf))))
                 f = np.fft.rfftfreq(len(self.buf), 1 / ANA_SR)
                 hi = spec[f > 2500].sum() / max(spec.sum(), 1e-9)
