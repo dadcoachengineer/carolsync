@@ -1,5 +1,17 @@
 # Upgrading
 
+## 0.4.0 to 0.4.1
+
+No config changes are needed. Two new mouth settings, `analysis.visemes.hold_vowel` and
+`analysis.visemes.phrase_end_rest`, are on by default; set either to `false` for the 0.4.0
+behaviour ([tuning.md](tuning.md)).
+
+```bash
+git pull
+docker compose build sidecar
+docker compose up -d
+```
+
 ## 0.3.0 to 0.4.0
 
 0.4.0 adds the setup wizard, connecting apps (the FPP plugin, Home Assistant) and the Connections
