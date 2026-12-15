@@ -14,8 +14,9 @@ def read(name):
 
 
 def test_changelog_top_release_is_this_version():
+    """a release candidate (0.4.0-rc.3) builds toward its release's section (0.4.0)."""
     top = re.search(r"^## (\S+) \(", read("CHANGELOG.md"), re.M)
-    assert top and top.group(1) == __version__
+    assert top and top.group(1) == re.sub(r"-rc\.\d+$", "", __version__)
 
 
 def test_readme_status_line():
