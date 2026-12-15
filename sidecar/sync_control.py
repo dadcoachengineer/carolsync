@@ -2,8 +2,8 @@
 The running face_offset_ms, shared by hot reload (config.yaml) and the web UI's sync slider.
 
 The last change wins. A change from the web UI applies at once and holds until config.yaml's
-face_offset_ms is edited or the sidecar restarts; it is never written to disk (the config folder is
-mounted read-only). state() reports both values so the page can show what to put in config.yaml.
+face_offset_ms is edited or the sidecar restarts; it is never written to disk (save it in config.yaml,
+by hand or in the config editor). state() reports both values so the page can show what to put in config.yaml.
 
 Wraps the main loop's sync dict ({"face_offset": seconds, "delay_ms": ms}), which the loop reads for
 every frame it queues, so a change applies to frames queued from then on.

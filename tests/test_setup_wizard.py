@@ -1,0 +1,385 @@
+"""first-run setup: stream probe, FPP lookup, layout reading, the saved config, and the setup app."""
+import base64
+import io
+import json
+import os
+import stat
+import sys
+import urllib.error
+
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "sidecar"))
+import auth                                               # noqa: E402
+import config as cfgmod                                   # noqa: E402
+import setup_wizard as sw                                 # noqa: E402
+from server import make_setup_app                         # noqa: E402
+
+LAYOUT = os.path.join(os.path.dirname(__file__), "fixtures", "demo_layout.xml")
+CODE = "ABCD-EFGH-JKMN-PQRS-TUVW"
+ENV = {"ICECAST_SOURCE_PASSWORD": "pw-for-tests"}
+HOST = "192.0.2.40"
+DEMO = "Demo Ornament"
+
+
+def layout_xml():
+    with open(LAYOUT) as fh:
+        return fh.read()
+
+
+# ---- fakes ----
+
+class FakeResponse(io.BytesIO):
+    def __init__(self, body, headers):
+        super().__init__(body)
+        self.headers = headers
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def opener_for(body=b"", headers=None, error=None):
+    def opener(req, timeout):
+        if error:
+            raise error
+        return FakeResponse(body, headers or {})
+    return opener
+
+
+def icy_stream(title, metaint=16):
+    meta = f"StreamTitle='{title}';".encode()
+    meta += b"\0" * (-len(meta) % 16)
+    return b"\xff" * metaint + bytes([len(meta) // 16]) + meta + b"\xff" * 64
+
+
+def fpp_api(models=None, playlists=("Radio", "Halloween"), info=None, down=()):
+    """a get(url, timeout) answering like FPP at HOST (and fpp.local, the same system)."""
+    info = info if info is not None else {"HostName": "fpp-test", "Version": "9.1", "uuid": "u-1"}
+    models = models if models is not None else [
+        {"Name": "Demo Ornament", "Type": "Channel", "StartChannel": 1, "ChannelCount": 318},
+        {"Name": "Small", "StartChannel": 400, "ChannelCount": 30},
+        {"Name": "Matrix FB", "Type": "FB", "StartChannel": 1, "ChannelCount": 3000},
+    ]
+
+    def get(url, timeout):
+        host = url.split("/")[2]
+        if host in down or host not in (HOST, "fpp.local"):
+            raise urllib.error.URLError("timed out")
+        if "/api/system/info" in url:
+            return info
+        if url.endswith("/api/models"):
+            return models
+        if url.endswith("/api/playlists"):
+            return list(playlists)
+        raise urllib.error.URLError("not found")
+    return get
+
+
+# ---- stream ----
+
+def test_probe_stream_reads_name_and_title():
+    r = sw.probe_stream("http://radio.example/stream.mp3", opener=opener_for(
+        icy_stream("Carol &amp; Co - Noel"), {"Content-Type": "audio/mpeg", "icy-metaint": "16", "icy-name": "Test FM"}))
+    assert r == {"ok": True, "name": "Test FM", "title": "Carol & Co - Noel", "type": "audio/mpeg"}
+
+
+def test_probe_stream_without_metadata_is_still_ok():
+    r = sw.probe_stream("https://radio.example/s", opener=opener_for(b"\xff" * 100, {"Content-Type": "audio/aac"}))
+    assert r["ok"] and r["title"] is None
+
+
+@pytest.mark.parametrize("url, opener, words", [
+    ("ftp://radio.example/s", opener_for(), "http://"),
+    ("not a url", opener_for(), "http://"),
+    ("http://radio.example/", opener_for(b"<html>", {"Content-Type": "text/html"}), "web page"),
+    ("http://radio.example/s", opener_for(error=urllib.error.URLError("refused")), "Couldn't reach"),
+    ("http://radio.example/s", opener_for(error=urllib.error.HTTPError("u", 404, "nf", {}, None)), "(404)"),
+])
+def test_probe_stream_explains_failures(url, opener, words):
+    r = sw.probe_stream(url, opener=opener)
+    assert r["ok"] is False and words in r["error"]
+
+
+# ---- FPP ----
+
+@pytest.mark.parametrize("given, host", [
+    ("fpp.local", "fpp.local"), ("http://192.0.2.40/", "192.0.2.40"), (" FPP-1:8080 ", "FPP-1:8080"),
+    ("[2001:db8::1]", "[2001:db8::1]"),
+])
+def test_check_host_accepts_names_and_addresses(given, host):
+    assert sw.check_host(given) == host
+
+
+@pytest.mark.parametrize("bad", ["", "fpp local", "fpp/../x", "a@b", "-fpp", "http://"])
+def test_check_host_refuses_anything_else(bad):
+    with pytest.raises(sw.SetupError):
+        sw.check_host(bad)
+
+
+def test_fpp_info_lists_channel_models_and_playlists():
+    info = sw.fpp_info(HOST, get=fpp_api())
+    assert info["host"] == HOST and info["name"] == "fpp-test" and info["version"] == "9.1"
+    assert info["models"] == [{"name": "Demo Ornament", "start": 1, "count": 318},
+                              {"name": "Small", "start": 400, "count": 30}]       # the FB model is left out
+    assert info["playlists"] == ["Halloween", "Radio"]
+
+
+def test_fpp_info_skips_malformed_models():
+    info = sw.fpp_info(HOST, get=fpp_api(models=[{"Name": "x"}, "junk", {"Name": "ok", "StartChannel": "5",
+                                                                           "ChannelCount": 9}]))
+    assert info["models"] == [{"name": "ok", "start": 5, "count": 9}]
+
+
+def test_fpp_info_says_when_fpp_is_not_there():
+    with pytest.raises(sw.SetupError) as e:
+        sw.fpp_info("192.0.2.99", get=fpp_api())
+    assert e.value.status == 502 and "didn't answer" in str(e.value)
+    with pytest.raises(sw.SetupError) as e:
+        sw.fpp_info(HOST, get=fpp_api(info={"hello": "world"}))
+    assert "doesn't look like FPP" in str(e.value)
+
+
+def test_find_fpp_scans_names_and_subnet_once_per_system():
+    import ipaddress
+    found = sw.find_fpp(get=fpp_api(), subnets=[ipaddress.ip_network("192.0.2.0/26")], workers=8)
+    assert found == [{"host": "fpp.local", "name": "fpp-test", "version": "9.1"}]   # HOST is the same uuid
+
+
+def test_find_fpp_with_nothing_there():
+    assert sw.find_fpp(get=fpp_api(down=(HOST, "fpp.local")), subnets=[]) == []
+
+
+# ---- layout ----
+
+def test_read_layout_draws_each_prop_and_matches_fpp():
+    models = sw.fpp_info(HOST, get=fpp_api())["models"]
+    props, maps = sw.read_layout(layout_xml(), models)
+    p = next(p for p in props if p["name"] == DEMO)
+    assert p["usable"] and p["nodes"] == 106 and p["reason"] is None
+    assert p["grid"]["w"] > 0 and len(p["grid"]["pts"]) == 106
+    px = base64.b64decode(p["px"])
+    assert len(px) == 106 * 3 and any(px)                     # the resting face is lit
+    assert p["overlay"] == {"name": DEMO, "start": 1, "count": 318, "fits": True}
+    assert set(maps) == {DEMO} and maps[DEMO]["nodes"] == 106
+
+
+def test_match_overlay_by_name_ignoring_case_and_punctuation():
+    models = [{"name": "demo_ornament", "start": 1, "count": 300}, {"name": "Other", "start": 1, "count": 999}]
+    assert sw.match_overlay("Demo Ornament", 106, models) == dict(models[0], fits=False)
+    assert sw.match_overlay("Nope", 106, models) is None
+    exact = [{"name": "Demo Ornament", "start": 9, "count": 318}] + models
+    assert sw.match_overlay("Demo Ornament", 106, exact)["start"] == 9
+
+
+@pytest.mark.parametrize("xml, words", [
+    ("", "Choose your xLights layout"),
+    ("<not xml", "isn't an xLights layout"),
+    ("<xrgb><models><model name='x' DisplayAs='Custom'/></models></xrgb>", "No props with singing faces"),
+])
+def test_read_layout_explains_bad_files(xml, words):
+    with pytest.raises(sw.SetupError) as e:
+        sw.read_layout(xml)
+    assert words in str(e.value)
+
+
+def test_read_layout_refuses_huge_files():
+    with pytest.raises(sw.SetupError) as e:
+        sw.read_layout("<x>" + " " * sw.MAX_LAYOUT_BYTES + "</x>")
+    assert e.value.status == 413
+
+
+# ---- build ----
+
+def answers(**over):
+    d = {"stream": "http://radio.example/s.mp3", "playlist": "Radio",
+         "props": [{"name": DEMO, "overlay": DEMO, "voice": "low"}]}
+    d.update(over)
+    return d
+
+
+def built(draft, gpu=False):
+    fpp = sw.fpp_info(HOST, get=fpp_api())
+    _, maps = sw.read_layout(layout_xml(), fpp["models"])
+    return sw.build(draft, maps, fpp, gpu, "/config/face_maps.json")
+
+
+def test_build_writes_only_what_the_wizard_asked():
+    import yaml
+    text, maps = built(answers())
+    cfg = yaml.safe_load(text)
+    assert cfg["upstream"] == {"url": "http://radio.example/s.mp3"}
+    assert cfg["fpp"] == {"host": HOST, "overlays": [{"name": DEMO, "start_channel": 1, "channel_count": 318,
+                                                      "voice": "low"}]}
+    assert cfg["gate"] == {"enabled": True, "playlists": ["Radio"]} and cfg["sync"] == {"face_offset_ms": 2000}
+    assert cfg["analysis"] == {"mode": "midside"} and cfg["faces"] == {"maps": "/config/face_maps.json"}
+    assert cfg["server"]["host"] == "0.0.0.0"
+    assert set(maps) == {DEMO}
+    assert yaml.safe_load(built(answers(), gpu=True)[0])["analysis"]["mode"] == "demucs"
+
+
+@pytest.mark.parametrize("over, words", [
+    ({"props": []}, "at least one prop"),
+    ({"props": [{"name": "Ghost", "overlay": DEMO}]}, "not in the layout"),
+    ({"props": [{"name": DEMO, "overlay": "Missing"}]}, "pick the FPP overlay"),
+    ({"props": [{"name": DEMO, "overlay": "Small"}]}, "has 30 channels; the face needs 318"),
+    ({"props": [{"name": DEMO, "overlay": DEMO, "voice": "tenor"}]}, "low, high or any"),
+    ({"props": [{"name": DEMO, "overlay": DEMO}, {"name": DEMO, "overlay": DEMO}]}, "already used"),
+    ({"stream": " "}, "stream address"),
+    ({"playlist": "Nope"}, "playlist"),
+])
+def test_build_lists_problems_in_plain_words(over, words):
+    with pytest.raises(sw.SetupError) as e:
+        built(answers(**over))
+    assert e.value.status == 422 and any(words in p for p in e.value.problems), e.value.problems
+
+
+# ---- finish ----
+
+def wizard(tmp_path, env=ENV):
+    w = sw.Wizard(str(tmp_path / "config.yaml"), CODE, gpu=False, env=dict(env), get=fpp_api())
+    w.use_fpp(HOST)
+    w.layout(layout_xml())
+    return w
+
+
+def test_finish_writes_a_config_that_starts(tmp_path):
+    w = wizard(tmp_path)
+    assert w.finish(answers()) == {"ok": True} and w.done.is_set()
+    loaded = cfgmod.load(str(tmp_path / "config.yaml"), maps_path=str(tmp_path / "face_maps.json"), env=ENV)
+    assert loaded.cfg["fpp"]["overlays"][0]["name"] == DEMO
+    assert auth.load_token({}, str(tmp_path / "config.yaml")) == CODE
+    assert stat.S_IMODE(os.stat(tmp_path / "token").st_mode) == 0o600
+    assert stat.S_IMODE(os.stat(tmp_path / "config.yaml").st_mode) == 0o600
+    assert sorted(os.listdir(tmp_path)) == ["config.yaml", "face_maps.json", "token"]   # no scratch left
+
+
+def test_finish_keeps_an_env_token(tmp_path):
+    w = wizard(tmp_path, env=dict(ENV, CAROLSYNC_TOKEN=CODE))
+    w.finish(answers())
+    assert not (tmp_path / "token").exists()
+
+
+def test_finish_only_once_and_never_over_a_config(tmp_path):
+    w = wizard(tmp_path)
+    w.finish(answers())
+    with pytest.raises(sw.SetupError) as e:
+        w.finish(answers())
+    assert e.value.status == 409
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other" / "config.yaml").write_text("# hand made\n")
+    w2 = sw.Wizard(str(tmp_path / "other" / "config.yaml"), CODE, gpu=False, env=ENV, get=fpp_api())
+    w2.use_fpp(HOST)
+    w2.layout(layout_xml())
+    with pytest.raises(sw.SetupError) as e:
+        w2.finish(answers())
+    assert e.value.status == 409 and (tmp_path / "other" / "config.yaml").read_text() == "# hand made\n"
+
+
+def test_finish_needs_fpp_and_the_icecast_password(tmp_path):
+    w = sw.Wizard(str(tmp_path / "config.yaml"), CODE, gpu=False, env=ENV, get=fpp_api())
+    with pytest.raises(sw.SetupError, match="Connect to FPP first"):
+        w.finish(answers())
+    w = wizard(tmp_path, env={})
+    assert w.state()["icecast_password"] is False
+    with pytest.raises(sw.SetupError, match="ICECAST_SOURCE_PASSWORD"):
+        w.finish(answers())
+    assert os.listdir(tmp_path) == []
+
+
+def test_finish_writes_nothing_when_answers_are_wrong(tmp_path):
+    w = wizard(tmp_path)
+    with pytest.raises(sw.SetupError):
+        w.finish(answers(playlist="Nope"))
+    assert os.listdir(tmp_path) == [] and not w.done.is_set()
+
+
+# ---- tokens ----
+
+def test_load_token_prefers_env_then_file(tmp_path):
+    path = str(tmp_path / "config.yaml")
+    assert auth.load_token({}, path) is None
+    auth.save_token(path, "file-token-for-tests-only")
+    assert auth.load_token({}, path) == "file-token-for-tests-only"
+    assert auth.load_token({"CAROLSYNC_TOKEN": "env-token-for-tests-only"}, path) == "env-token-for-tests-only"
+    (tmp_path / "token").write_text("  \n")
+    assert auth.load_token({}, path) is None
+
+
+def test_setup_codes_are_long_and_easy_to_read():
+    codes = {auth.new_setup_code() for _ in range(50)}
+    assert len(codes) == 50
+    for c in codes:
+        parts = c.split("-")
+        assert len(parts) == 5 and all(len(p) == 4 for p in parts) and len(c) >= auth.MIN_TOKEN
+        assert set(c.replace("-", "")) <= set(auth.SETUP_ALPHABET)
+
+
+# ---- the setup app ----
+
+def client(tmp_path):
+    w = sw.Wizard(str(tmp_path / "config.yaml"), CODE, gpu=False, env=ENV, get=fpp_api(),
+                  opener=opener_for(b"\xff" * 64, {"Content-Type": "audio/mpeg"}))
+    c = TestClient(make_setup_app(w, CODE), base_url="http://192.0.2.5:8020")
+    return c, w
+
+
+def test_setup_app_needs_the_code(tmp_path):
+    c, _ = client(tmp_path)
+    assert c.get("/healthz").status_code == 503
+    assert c.get("/api/setup").status_code == 401
+    page = c.get("/login")
+    assert "Setup code" in page.text and "/ui/login.js" in page.text
+    assert c.post("/login", data={"token": "WRONG"}, follow_redirects=False).status_code == 303
+    assert c.get("/api/setup").status_code == 401
+    r = c.post("/login", data={"token": CODE}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert c.get("/api/setup").json()["icecast_password"] is True
+    assert "setup.js" in c.get("/").text
+    assert "Content-Security-Policy" in c.get("/").headers
+
+
+def test_setup_app_walks_through_and_saves(tmp_path):
+    c, w = client(tmp_path)
+    h = {"Authorization": f"Bearer {CODE}"}
+    assert c.post("/api/setup/stream", json={"url": "http://radio.example/s"}, headers=h).json()["ok"] is True
+    assert c.post("/api/setup/fpp", json={"host": HOST}, headers=h).json()["name"] == "fpp-test"
+    props = c.post("/api/setup/layout", json={"xml": layout_xml()}, headers=h).json()["props"]
+    assert props[0]["overlay"]["fits"] is True
+    bad = c.post("/api/setup/finish", json=answers(playlist="Nope"), headers=h)
+    assert bad.status_code == 422 and bad.json()["problems"]
+    assert c.post("/api/setup/finish", json=answers(), headers=h).json() == {"ok": True}
+    assert w.done.is_set() and (tmp_path / "config.yaml").exists()
+
+
+def test_setup_app_refuses_bad_requests(tmp_path):
+    c, _ = client(tmp_path)
+    h = {"Authorization": f"Bearer {CODE}"}
+    assert c.post("/api/setup/fpp", content="nope", headers=dict(h, **{"Content-Type": "application/json"})
+                  ).status_code == 400
+    assert c.post("/api/setup/fpp", json=[1], headers=h).status_code == 400
+    assert c.post("/api/setup/fpp", data={"host": HOST}, headers=h).status_code == 415
+    assert c.post("/api/setup/fpp", json={"host": "bad host"}, headers=h).status_code == 400
+    assert c.post("/api/setup/finish", json=answers(), headers=h).status_code == 409   # no FPP yet
+    big = {"xml": "x" * (sw.MAX_LAYOUT_BYTES * 2 + 10)}
+    assert c.post("/api/setup/layout", json=big, headers=h).status_code == 413
+
+
+def test_sidecar_starts_setup_when_there_is_no_config(tmp_path, monkeypatch):
+    import sidecar
+    calls = []
+    monkeypatch.setenv("CONFIG", str(tmp_path / "config.yaml"))
+    monkeypatch.setattr(sidecar, "run_setup", lambda path: calls.append(path))
+    with pytest.raises(SystemExit) as e:
+        sidecar.main()
+    assert e.value.code == 2 and calls == [str(tmp_path / "config.yaml")]
+
+
+def test_written_maps_are_json(tmp_path):
+    w = wizard(tmp_path)
+    w.finish(answers())
+    with open(tmp_path / "face_maps.json") as fh:
+        assert DEMO in json.load(fh)

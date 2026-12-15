@@ -68,7 +68,7 @@ def test_token_required_for_everything_but_healthz_and_login():
         r = c.get(path, follow_redirects=False)
         assert r.status_code == 401 and r.headers["www-authenticate"].startswith("Bearer"), path
     assert c.get("/healthz").status_code in (200, 503)
-    assert c.get("/login").status_code == 200 and "Access token" in c.get("/login").text
+    assert c.get("/login").status_code == 200 and "Access code" in c.get("/login").text
 
 
 def test_browser_is_sent_to_login():
@@ -101,7 +101,7 @@ def test_form_login_redirects():
     c = TestClient(app(TOKEN), base_url=LAN)
     r = c.post("/login", data={"token": "nope"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/login?error=")
-    assert "Wrong token" in c.get(r.headers["location"]).text
+    assert "That code is not right" in c.get(r.headers["location"]).text
     r = c.post("/login", data={"token": TOKEN}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/"
 
@@ -224,11 +224,12 @@ def test_cross_origin_writes_are_refused():
 
 # ---- the sidecar's server start ----
 
-def test_start_server_refuses_unsafe_binds(monkeypatch):
+def test_start_server_refuses_unsafe_binds(monkeypatch, tmp_path):
     import sidecar
     from telemetry import Telemetry
     seen = []
     monkeypatch.setattr(sidecar, "log", lambda m, level=None, **k: seen.append((level, m)))
+    monkeypatch.setenv("CONFIG", str(tmp_path / "config.yaml"))
     monkeypatch.delenv("CAROLSYNC_TOKEN", raising=False)
     assert sidecar.start_server({"server": {"host": "0.0.0.0", "port": 0}}, Telemetry()) is None
     assert seen[-1][0] == "error" and "refusing to listen on 0.0.0.0 without CAROLSYNC_TOKEN" in seen[-1][1]
@@ -238,7 +239,24 @@ def test_start_server_refuses_unsafe_binds(monkeypatch):
     monkeypatch.setenv("CAROLSYNC_TOKEN", TOKEN)
     srv = sidecar.start_server({"server": {"host": "127.0.0.1", "port": 0}}, Telemetry())
     try:
-        assert srv is not None and seen[-1] == (None, "[http] access: token required (CAROLSYNC_TOKEN)")
+        assert srv is not None and seen[-1] == (None, "[http] access: token required (CAROLSYNC_TOKEN or config/token)")
         assert all(TOKEN not in m for _, m in seen)                             # never logged
+    finally:
+        srv.stop()
+
+
+def test_start_server_uses_the_setup_token_file(monkeypatch, tmp_path):
+    import sidecar
+    from telemetry import Telemetry
+    monkeypatch.setattr(sidecar, "log", lambda m, level=None, **k: None)
+    monkeypatch.setenv("CONFIG", str(tmp_path / "config.yaml"))
+    monkeypatch.delenv("CAROLSYNC_TOKEN", raising=False)
+    auth.save_token(str(tmp_path / "config.yaml"), TOKEN)
+    srv = sidecar.start_server({"server": {"host": "0.0.0.0", "port": 0}}, Telemetry())
+    try:
+        assert srv is not None
+        c = TestClient(srv.app, base_url=LAN)
+        assert c.get("/status").status_code == 401
+        assert c.get("/status", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 200
     finally:
         srv.stop()

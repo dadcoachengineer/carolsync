@@ -1,6 +1,6 @@
 # CarolSync: a local Icecast mount plus the lip-sync sidecar.
-#   cp .env.example .env && cp config.example.yaml config/config.yaml   (then edit)
-#   docker compose up -d --build
+#   ./install.sh                       sets up .env, starts both, prints the setup wizard link
+#   docker compose up -d --build       by hand, after cp .env.example .env (README)
 services:
   icecast:
     # Debian icecast2 with burst-size 0, so FPP joins at the live edge (see icecast/icecast.xml.tmpl)
@@ -24,7 +24,7 @@ services:
     depends_on: [icecast]
     network_mode: host                 # reaches FPP on your LAN and Icecast on 127.0.0.1:8010
     volumes:
-      - ./config:/config:ro            # config.yaml + face_maps.json; :ro keeps the web UI's editor check-only (docs/web-ui.md)
+      - ./config:/config               # config.yaml + face_maps.json; the wizard and editor save here only if uid 10001 may write (docs/web-ui.md)
     environment:
       CONFIG: /config/config.yaml
       ICECAST_SOURCE_PASSWORD: ${ICECAST_SOURCE_PASSWORD}

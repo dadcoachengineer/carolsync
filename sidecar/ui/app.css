@@ -97,3 +97,55 @@ body.login input, body.login button { font: inherit; width: 100%; padding: .6rem
 body.login input { border: 1px solid var(--line); background: var(--bg); color: inherit; margin: .3rem 0 .8rem; }
 body.login button { border: 0; background: var(--accent); color: #fff; cursor: pointer; }
 body.login .err { color: var(--bad); min-height: 1.2rem; margin: 0 0 .5rem; }
+
+/* setup wizard (setup.html): steps down the side, one card at a time */
+.wizard { display: grid; grid-template-columns: 13rem minmax(0, 46rem); gap: 1.2rem; padding: 1.2rem; align-items: start; }
+.steps { list-style: none; margin: 0; padding: 0; counter-reset: step; display: grid; gap: .15rem; position: sticky; top: 1rem; }
+.steps li { counter-increment: step; padding: .45rem .7rem; border-radius: 6px; color: var(--muted); border-left: 3px solid transparent; }
+.steps li::before { content: counter(step); display: inline-grid; place-items: center; width: 1.4rem; height: 1.4rem; margin-right: .55rem;
+  border-radius: 50%; background: var(--line); color: var(--text); font-size: .75rem; font-weight: 600; }
+.steps li.now { background: var(--card); color: var(--text); border-left-color: var(--accent); }
+.steps li.done::before { content: "\2713"; background: color-mix(in srgb, var(--ok) 30%, transparent); color: var(--ok); }
+.pane ul { margin: .4rem 0 .8rem; padding-left: 1.2rem; }
+.pane > p { margin: 0 0 .7rem; }
+.pane input[type=url], .pane input[type=text], .pane select { font: inherit; padding: .45rem .6rem; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); min-width: 0; }
+.pane input[type=url] { width: 100%; margin: .3rem 0 .6rem; }
+.pane input[type=text] { flex: 1 1 14rem; }
+.pane input[type=file] { margin: .3rem 0 .6rem; }
+.field { display: flex; align-items: center; gap: .4rem; font-weight: 600; margin-top: .6rem; }
+.tip { position: relative; display: inline-grid; place-items: center; width: 1.15rem; height: 1.15rem; border-radius: 50%;
+  border: 1px solid var(--muted); color: var(--muted); font-size: .72rem; font-weight: 700; cursor: help; }
+.tip:hover::after, .tip:focus::after { content: attr(data-tip); position: absolute; left: 1.6rem; top: -.3rem; z-index: 2; width: 19rem;
+  padding: .55rem .7rem; border-radius: 6px; background: #0b0f13; border: 1px solid var(--line); color: var(--text);
+  font-weight: 400; font-size: .82rem; line-height: 1.4; }
+.nav { justify-content: flex-end; margin-top: 1.2rem; padding-top: .9rem; border-top: 1px solid var(--line); }
+.small.ok, .small.ok * { color: var(--ok); }
+.pane .pick { list-style: none; padding: 0; margin: .5rem 0; display: grid; gap: .35rem; }
+.pick button { font: inherit; width: 100%; text-align: left; padding: .5rem .7rem; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); cursor: pointer; }
+.pick button:hover, .pick button.on { border-color: var(--accent); }
+.props { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .8rem; }
+.props figure { margin: 0; padding: .7rem; border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: .4rem; }
+.props figure.off { opacity: .6; }
+.props canvas { background: #0b0f13; border-radius: 6px; padding: 6px; box-sizing: content-box; }
+.props figcaption { display: grid; gap: .3rem; width: 100%; font-size: .9rem; }
+.props .check { display: flex; align-items: center; gap: .45rem; }
+.props .check label { overflow-wrap: anywhere; font-weight: 600; min-width: 0; }
+.props .check input { margin: 0; width: 1rem; height: 1rem; flex: none; accent-color: var(--accent); }
+.props figcaption select { width: 100%; }
+.voices { display: grid; gap: .5rem; }
+.voices .name { flex: 1 1 12rem; overflow-wrap: anywhere; }
+@media (max-width: 44rem) {
+  .wizard { grid-template-columns: 1fr; }
+  .steps { position: static; grid-auto-flow: column; overflow-x: auto; }
+  .steps li { white-space: nowrap; border-left: 0; border-bottom: 3px solid transparent; }
+  .steps li.now { border-bottom-color: var(--accent); }
+  .tip:hover::after, .tip:focus::after { left: auto; right: -.5rem; top: 1.5rem; width: 15rem; }
+}
+.summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .45rem 1.2rem; margin: .6rem 0 1rem; }
+.summary div { display: contents; }
+.summary dt { color: var(--muted); }
+.summary dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.row[hidden] { display: none; }
+.pane .warn:empty { display: none; }

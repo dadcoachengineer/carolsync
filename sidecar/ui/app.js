@@ -81,7 +81,6 @@ function renderStats(s) {
 // nothing; the preview then shows what the prop would show, dimmed.
 
 const TILE_PX = 150;                                 // longest side of a preview, CSS pixels
-const UNLIT = "#262c33";
 const faceTiles = new Map();
 const faceLayout = { map: null, asked: false };
 
@@ -124,12 +123,6 @@ function faceTile(name) {
   return tile;
 }
 
-function bytesOf(b64) {
-  const s = atob(b64), out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
-  return out;
-}
-
 function drawFace(tile, name, p, px) {
   tile.fig.className = p && p.lit ? "" : "dark";
   const state = !p ? "waiting for audio" : `${p.shape} ${Math.round((p.openness || 0) * 100)}%${p.lit ? "" : ", not live"}`;
@@ -138,17 +131,7 @@ function drawFace(tile, name, p, px) {
   if (!tile.grid || px === undefined) return;      // status events carry no pixels: keep the last frame
   const ctx = tile.ctx, buf = px ? bytesOf(px) : null;
   ctx.clearRect(0, 0, tile.w, tile.h);
-  for (const [n, row, col] of tile.grid.pts) {
-    const o = (n - 1) * 3;
-    const rgb = buf && o + 2 < buf.length ? [buf[o], buf[o + 1], buf[o + 2]] : [0, 0, 0];
-    const lit = rgb[0] || rgb[1] || rgb[2];
-    ctx.fillStyle = lit ? `rgb(${rgb.join(",")})` : UNLIT;
-    ctx.shadowColor = ctx.fillStyle;
-    ctx.shadowBlur = lit ? tile.r * 1.5 : 0;
-    ctx.beginPath();
-    ctx.arc((col + 0.5) * tile.cell, (row + 0.5) * tile.cell, tile.r, 0, 2 * Math.PI);
-    ctx.fill();
-  }
+  drawNodes(ctx, tile.grid, tile.cell, tile.r, buf);
 }
 
 function renderFaces(props, px) {

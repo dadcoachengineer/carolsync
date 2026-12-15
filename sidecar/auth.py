@@ -1,8 +1,9 @@
 """
 Access control for the status server and web UI.
 
-CAROLSYNC_TOKEN (environment, 16 characters or more) turns authentication on. Then every route
-except /healthz and /login needs one of:
+CAROLSYNC_TOKEN (environment, 16 characters or more) turns authentication on; without it, the token
+file the setup wizard writes next to config.yaml (load_token). Then every route except /healthz and
+/login needs one of:
 
   Authorization: Bearer <token>    scripts, curl, Prometheus
   the carolsync_session cookie     browsers; set by POST /login. It holds HMAC-SHA256(token), not
@@ -30,6 +31,8 @@ import hashlib
 import hmac
 import html
 import json
+import os
+import secrets
 import threading
 import time
 import urllib.parse
@@ -76,6 +79,48 @@ def is_json(request):
 def token_from_env(env):
     t = (env.get("CAROLSYNC_TOKEN") or "").strip()
     return t or None
+
+
+def token_path(config_path):
+    """the token file the setup wizard writes: "token" in the folder that holds config.yaml."""
+    return os.path.join(os.path.dirname(os.path.abspath(config_path)), "token")
+
+
+def load_token(env, config_path):
+    """CAROLSYNC_TOKEN from the environment; else the token file next to config.yaml; else None."""
+    t = token_from_env(env)
+    if t:
+        return t
+    try:
+        with open(token_path(config_path)) as fh:
+            t = fh.read().strip()
+    except OSError:
+        return None
+    return t or None
+
+
+def save_token(config_path, token):
+    """write the token file, readable by its owner only, in one step."""
+    path = token_path(config_path)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(token + "\n")
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+SETUP_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"      # no 0/O, 1/I/L: easy to read off a screen
+
+
+def new_setup_code():
+    """a one-time code for first-run setup, about 99 bits: XXXX-XXXX-XXXX-XXXX-XXXX. The wizard keeps it
+    as the access token, so the browser stays signed in after setup."""
+    raw = "".join(secrets.choice(SETUP_ALPHABET) for _ in range(20))
+    return "-".join(raw[i:i + 4] for i in range(0, 20, 4))
 
 
 def bind_policy(host, token):
@@ -202,7 +247,9 @@ def install(app, guard):
 
     @app.get("/login", response_class=HTMLResponse)
     def login_page(error: str = ""):
-        return HTMLResponse(LOGIN_PAGE.replace("{error}", html.escape(error[:100])))
+        label = getattr(guard, "label", None) or LOGIN_LABEL
+        return HTMLResponse(LOGIN_PAGE.replace("{label}", html.escape(label))
+                            .replace("{error}", html.escape(error[:100])))
 
     @app.post("/login")
     async def login(request: Request):
@@ -221,7 +268,7 @@ def install(app, guard):
             return JSONResponse({"error": "request too large"}, status_code=413)
         if not token or not hmac.compare_digest(token.encode(), guard.token.encode()):
             if form:
-                return RedirectResponse("/login?error=Wrong+token", status_code=303)
+                return RedirectResponse("/login?error=That+code+is+not+right", status_code=303)
             return JSONResponse({"error": "wrong token"}, status_code=401)
         guard.succeeded(client)
         resp = RedirectResponse("/", status_code=303) if form else Response(status_code=204)
@@ -245,8 +292,10 @@ LOGIN_PAGE = """<!doctype html>
 <body class="login"><form method="post" action="/login">
  <h1>CarolSync</h1>
  <p class="err">{error}</p>
- <label for="token">Access token (CAROLSYNC_TOKEN)</label>
+ <label for="token">{label}</label>
  <input id="token" name="token" type="password" autocomplete="current-password" autofocus required>
  <button type="submit">Sign in</button>
-</form></body></html>
+</form><script src="/ui/login.js"></script></body></html>
 """
+LOGIN_LABEL = "Access code (CAROLSYNC_TOKEN in .env, or config/token)"
+SETUP_LABEL = "Setup code (CarolSync prints it in its log)"
