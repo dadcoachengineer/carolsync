@@ -78,6 +78,10 @@ config hit one of the fixes below (a reversed node range; `male`/`female` voice 
   Open` or `Mouth Open` as submodels) is no longer an accent, so it can't paint over the eyes and
   mouth. Each accent in the wizard has a Lit switch; Off leaves it dark. FPP models another prop
   already uses are marked in the wizard's pickers (#49).
+- `install.sh` checks that Docker works before anything else, and says how to fix it (the docker
+  group, or starting Docker). Before, a user who couldn't reach Docker got the CPU-only build
+  written quietly. It also says when an NVIDIA GPU is there but Docker can't use it yet, and a rerun
+  that finds a usable GPU removes the CPU-only settings an earlier run wrote (#51).
 - The sidecar image builds on 64-bit ARM hosts (Raspberry Pi 5, Apple Silicon): Demucs's `sphn`
   dependency has no Linux ARM wheels, so those builds now install a compiler and the Opus headers
   for it, and remove them again. x86-64 images are unchanged (#37).

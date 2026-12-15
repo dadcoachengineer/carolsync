@@ -34,17 +34,21 @@ def box(tmp_path):
     fake(bindir, "docker", f"""echo "docker $*" >> {calls}
 case "$*" in
   "compose logs"*) cat {log} ;;
-  "info"*) echo "${{FAKE_RUNTIMES:-{{}}}}" ;;
+  "info"*) if [ -n "${{FAKE_INFO_ERR:-}}" ]; then echo "$FAKE_INFO_ERR" >&2; exit 1; fi
+           echo "${{FAKE_RUNTIMES:-{{}}}}" ;;
 esac
 """)
     fake(bindir, "sudo", f'echo "sudo $*" >> {calls}\n')
     fake(bindir, "sleep", "")
 
-    def run(gpu=False):
+    def run(gpu=False, runtime=True, info_err=None):
         env = {"PATH": f"{bindir}:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(tmp_path)}
         if gpu:
             fake(bindir, "nvidia-smi", 'echo "GPU 0: Fake"\n')
-            env["FAKE_RUNTIMES"] = '{"nvidia":{}}'
+            if runtime:
+                env["FAKE_RUNTIMES"] = '{"nvidia":{}}'
+        if info_err:
+            env["FAKE_INFO_ERR"] = info_err
         r = subprocess.run(["bash", str(work / "install.sh")], env=env, capture_output=True, text=True, timeout=60)
         lines = calls.read_text().splitlines() if calls.exists() else []
         return r, lines
@@ -111,3 +115,40 @@ def test_without_docker_it_says_what_to_install(box, tmp_path):
     if shutil.which("docker", path="/usr/bin:/bin"):
         pytest.skip("a real docker is on the system path")
     assert r.returncode == 1 and "Docker isn't installed" in r.stderr
+
+
+@pytest.mark.parametrize("err, words", [
+    ("permission denied while trying to connect to the Docker daemon socket", "Add yourself to the docker group"),
+    ("Cannot connect to the Docker daemon. Is the docker daemon running?", "Docker isn't running"),
+])
+def test_docker_it_cannot_use_stops_before_choosing_a_build(box, err, words):
+    """field report on v0.4.0-rc.2: without access to Docker, the GPU check failed quietly and wrote
+    the CPU-only build"""
+    work, run = box
+    r, calls = run(gpu=True, info_err=err)
+    assert r.returncode == 1 and words in r.stderr
+    assert not (work / "compose.override.yaml").exists() and not (work / ".env").exists()
+    assert not any(c.startswith("docker compose up") for c in calls)
+
+
+def test_gpu_docker_cannot_use_says_so(box):
+    work, run = box
+    r, _ = run(gpu=True, runtime=False)
+    assert r.returncode == 0 and "NVIDIA Container Toolkit" in r.stdout
+    assert (work / "compose.override.yaml").exists()                    # CPU build until then
+
+
+def test_a_gpu_added_later_replaces_the_cpu_build(box):
+    work, run = box
+    run()
+    assert (work / "compose.override.yaml").exists()
+    r, _ = run(gpu=True)
+    assert r.returncode == 0 and "Removed the CPU-only settings" in r.stdout
+    assert not (work / "compose.override.yaml").exists() and not env_of(work).get("TORCH_INDEX")
+
+
+def test_a_hand_written_override_is_kept(box):
+    work, run = box
+    (work / "compose.override.yaml").write_text("services: {}\n")
+    run(gpu=True)
+    assert (work / "compose.override.yaml").read_text() == "services: {}\n"
