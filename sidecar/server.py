@@ -8,18 +8,35 @@ HTTP status server: FastAPI on uvicorn in a background thread (server.host:serve
                  fpp       the gate is closed, or the last error-free FPP write was within stale_s
   GET /status    Telemetry.snapshot(): mode, counters, timings, gate, title, each prop's shape
   GET /metrics   Prometheus text format: the [stats] numbers as counters and gauges
+  GET /          the web UI (ui/index.html; scripts and styles under /ui/)
+  GET /events    Server-Sent Events: one "status" event per second, {"status", "health", "auth"}.
+                 At most MAX_STREAMS at once; streams end when the server stops.
 
 A failure to bind (port in use) is logged and the pipeline keeps running: the lights matter more
 than the status page, and a dead /healthz is itself the signal.
 """
+import asyncio
+import json
 import math
+import os
 import threading
 import time
 
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 import auth
+
+UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
+MAX_STREAMS = 8
+SECURITY_HEADERS = {
+    "Content-Security-Policy": ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                                "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",         # not no-referrer: browsers then send Origin: null on form posts
+    "X-Frame-Options": "DENY",
+}
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
@@ -112,14 +129,50 @@ def _esc(v):
     return str(v).replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
 
 
-def make_app(snapshot, stale_s=5.0, token=None):
+def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0):
     """snapshot: callable returning a Telemetry snapshot dict. token: CAROLSYNC_TOKEN or None (see auth.py)."""
     app = FastAPI(title="CarolSync", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.stopping = threading.Event()
+    app.state.streams = 0
     auth.install(app, auth.Guard(token))
+
+    @app.middleware("http")
+    async def _headers(request, call_next):           # added last, so it wraps the guard's refusals too
+        resp = await call_next(request)
+        for k, v in SECURITY_HEADERS.items():
+            resp.headers.setdefault(k, v)
+        return resp
+
+    app.mount("/ui", StaticFiles(directory=UI_DIR), name="ui")
 
     @app.get("/")
     def root():
-        return RedirectResponse("/status", status_code=303)
+        return FileResponse(os.path.join(UI_DIR, "index.html"), headers={"Cache-Control": "no-cache"})
+
+    def event():
+        snap = snapshot()
+        ok, checks = health(snap, stale_s)
+        data = json.dumps({"status": snap, "health": {"ok": ok, "checks": checks}, "auth": token is not None},
+                          separators=(",", ":"))
+        return f"event: status\ndata: {data}\n\n"
+
+    @app.get("/events")
+    async def events(request: Request):
+        if app.state.streams >= MAX_STREAMS:
+            return JSONResponse({"error": f"too many live views (limit {MAX_STREAMS})"}, status_code=503)
+        app.state.streams += 1
+
+        async def stream():
+            try:
+                yield "retry: 3000\n\n"
+                while not app.state.stopping.is_set() and not await request.is_disconnected():
+                    yield event()
+                    await asyncio.sleep(interval_s)
+            finally:
+                app.state.streams -= 1
+
+        return StreamingResponse(stream(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/healthz")
     def healthz():
@@ -144,7 +197,9 @@ class Server:
         import uvicorn
         self.host, self.port = host, port
         self.log = log or (lambda m, **_: None)
-        cfg = uvicorn.Config(app, host=host, port=port, log_config=None, access_log=False, lifespan="off")
+        self.app = app
+        cfg = uvicorn.Config(app, host=host, port=port, log_config=None, access_log=False, lifespan="off",
+                             timeout_graceful_shutdown=2)
         self._uv = uvicorn.Server(cfg)
         self._thread = threading.Thread(target=self._run, name="http", daemon=True)
         self.error = None
@@ -162,13 +217,16 @@ class Server:
             time.sleep(0.02)
         if self._uv.started:
             self.port = self._uv.servers[0].sockets[0].getsockname()[1]
-            self.log(f"[http] listening on http://{self._fmt_host()}:{self.port} (/healthz /status /metrics)")
+            self.log(f"[http] listening on http://{self._fmt_host()}:{self.port} (web UI, /healthz /status /metrics)")
             return True
         self.log(f"[http] could not start on {self.host}:{self.port}; the faces keep running without it",
                  level="error")
         return False
 
     def stop(self, timeout=3.0):
+        stopping = getattr(getattr(self.app, "state", None), "stopping", None)
+        if stopping is not None:
+            stopping.set()                            # ends open /events streams
         self._uv.should_exit = True
         self._thread.join(timeout)
 
