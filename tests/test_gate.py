@@ -2,7 +2,6 @@
 import json, os, sys, threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "sidecar"))
-import sidecar
 from sidecar import Faces
 
 MODELS = [{"Name": n, "ChannelCount": c} for n, c in

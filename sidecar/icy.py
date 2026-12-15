@@ -18,7 +18,6 @@ import base64
 import re
 import sys
 import threading
-import time
 import urllib.parse
 import urllib.request
 

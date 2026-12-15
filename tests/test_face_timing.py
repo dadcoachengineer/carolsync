@@ -17,7 +17,7 @@ def run(n, offset, gap=0.02):
     f, q, stop = Faces(), queue.Queue(), threading.Event()
     st = sidecar.Telemetry()
     threading.Thread(target=sidecar.face_worker, args=(f, An(), q, stop, st), daemon=True).start()
-    t0 = time.monotonic(); sent = {}
+    sent = {}
     for i in range(n):                         # producer at frame rate, like the push loop
         t = time.monotonic(); sent[i] = t + offset; q.put((t + offset, i))
         time.sleep(gap)
@@ -51,7 +51,6 @@ def test_bursty_arrivals_still_play_every_frame_evenly():
     threading.Thread(target=sidecar.face_worker, args=(f, An(), q, stop, st), daemon=True).start()
     clock = sidecar.MediaClock(0.02)
     j = 0
-    t0 = time.monotonic()
     for burst in range(6):                     # 3 s of audio in 6 bursts of 25 frames
         now = time.monotonic()
         for _ in range(25):
