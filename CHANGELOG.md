@@ -53,6 +53,14 @@
 
 ### Fixed
 
+- The sidecar image builds on 64-bit ARM hosts (Raspberry Pi 5, Apple Silicon): Demucs's `sphn`
+  dependency has no Linux ARM wheels, so those builds now install a compiler and the Opus headers
+  for it, and remove them again. x86-64 images are unchanged (#37).
+- `docker compose ps` no longer shows the sidecar `unhealthy` while it waits for the setup wizard;
+  the healthcheck (`healthcheck.py`) counts setup mode as healthy. `/healthz` itself still answers
+  503 then (#38).
+- The setup wizard answers a malformed save request with its plain "Some answers need another look"
+  instead of a 500 (#39).
 - Config editor (#23):
   - Saving after editing or deleting the comment on the masked `source_pass` line wrote the
     literal `********` as the Icecast password. The masked value is now restored however the comment

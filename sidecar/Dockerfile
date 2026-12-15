@@ -14,7 +14,17 @@ RUN pip install --no-cache-dir torch==${TORCH_VERSION} --index-url ${TORCH_INDEX
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# sphn (from Demucs) has Linux wheels for x86-64 only: elsewhere (arm64) pip builds it from source,
+# which needs a C toolchain and Opus headers (it links the libopus0 that ffmpeg already brings).
+# Install them just for that, and remove them in the same layer.
+RUN set -e; \
+    if [ "$(uname -m)" != "x86_64" ]; then \
+        apt-get update && apt-get install -y --no-install-recommends build-essential pkg-config libopus-dev; \
+    fi; \
+    pip install --no-cache-dir -r requirements.txt; \
+    if [ "$(uname -m)" != "x86_64" ]; then \
+        apt-get purge -y --auto-remove build-essential pkg-config libopus-dev && rm -rf /var/lib/apt/lists/* /root/.cache /root/.cargo /root/.rustup; \
+    fi
 
 ENV HF_HOME=/models TORCH_HOME=/models
 RUN python -c "from demucs.pretrained import get_model; get_model('htdemucs')"
