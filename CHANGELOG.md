@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- A sung note keeps its vowel. When the vowel matcher can't place a frame in the middle of a note,
+  the mouth holds the note's last vowel instead of dropping to `etc`; a dip or an unvoiced sound ends
+  the note. On ten radio songs, `etc` fell from about a third of all singing to about a fifth, with
+  slightly less flicker. On by default; `analysis.visemes.hold_vowel: false` restores the old
+  behaviour, live.
+
 ## 0.4.0 (2026-12-15): setup wizard and connected apps
 
 The audio pipeline and sync timing are unchanged from 0.3.0. Faces differ only where a 0.3.0

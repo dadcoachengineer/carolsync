@@ -1,7 +1,9 @@
 # Lyric-aligned mouths: design note
 
-Status: proposal. A spike ran on 2026-12-15; nothing is built. This note is for deciding whether to
-build it.
+Status: parked (2026-12-15). After an eye test on real singing-tree props, the gain didn't justify
+the lookup, version matching and a 1.3 GB model in production. The spike's measurements led to a
+simpler fix in the current engine instead: a sung note keeps its vowel (`analysis.visemes.hold_vowel`).
+Kept here for if the idea comes back.
 
 ## Why
 

@@ -47,3 +47,58 @@ if __name__ == "__main__":
     for f0s in ((110,), (220,), (330,), (440,)):
         ok, tot, miss = score(f0s)
         print(f"f0 {f0s[0]:>3} Hz: {ok}/{tot}  misses: {[(m[1], m[3]) for m in miss]}")
+
+
+# ---- a sung note keeps its vowel (analysis.visemes.hold_vowel) ----
+import visemes                                                     # noqa: E402
+from visemes import VisemeClassifier                               # noqa: E402
+
+FRAME = int(ANA_SR * 0.02)
+
+
+def note(dur):
+    x = synth(220, TESTS["AI"][0], dur)
+    return x / np.abs(x).max() * 0.5
+
+
+def scripted(monkeypatch, confident_calls):
+    """the template scorer says AI with confidence for the first calls, then can't place the vowel."""
+    calls = {"n": 0}
+
+    def fake(env):
+        calls["n"] += 1
+        return ("AI", 0.8) if calls["n"] <= confident_calls else ("E", 0.1)
+    monkeypatch.setattr(visemes, "vowel_by_template", fake)
+
+
+def shapes(clf, x):
+    return [clf.push(x[i:i + FRAME], ANA_SR)[0] for i in range(0, len(x) - FRAME + 1, FRAME)]
+
+
+def test_a_sung_note_keeps_its_vowel(monkeypatch):
+    scripted(monkeypatch, confident_calls=15)
+    out = shapes(VisemeClassifier({}, 20), note(1.0))
+    assert out[-20:] == ["AI"] * 20                                   # no drop to etc mid-note
+
+
+def test_hold_vowel_off_falls_to_etc(monkeypatch):
+    scripted(monkeypatch, confident_calls=15)
+    out = shapes(VisemeClassifier({"hold_vowel": False}, 20), note(1.0))
+    assert out[-1] == "etc"
+
+
+def test_a_dip_ends_the_held_vowel(monkeypatch):
+    scripted(monkeypatch, confident_calls=15)
+    x = np.concatenate([note(0.5), np.zeros(int(ANA_SR * 0.3), np.float32), note(0.5)])
+    out = shapes(VisemeClassifier({}, 20), x)
+    assert "AI" in out[:25] and out[-1] == "etc"                      # the next note starts unplaced
+
+
+def test_an_unvoiced_sound_ends_the_held_vowel(monkeypatch):
+    scripted(monkeypatch, confident_calls=15)
+    noise = (np.random.default_rng(1).standard_normal(int(ANA_SR * 0.2)) * 0.2).astype(np.float32)
+    clf = VisemeClassifier({}, 20)
+    shapes(clf, note(0.5))
+    assert clf.run_vowel == "AI"
+    shapes(clf, noise)
+    assert clf.run_vowel is None
