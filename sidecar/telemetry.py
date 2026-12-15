@@ -116,16 +116,28 @@ class Telemetry:
             snap["fpp"] = {"host": f.fpp.host, "errors": f.fpp.errors, "write_ms_p50": _r(p50, 1),
                            "write_ms_p95": _r(p95, 1), "last_write_age_s": age("fpp_write")}
             snap["gate"] = {"open": f.gate.open, "enabled": f.gate.enabled, "playlists": sorted(f.gate.allow)}
-            lit = f.gate.open
-            for name in f.names:
-                if name in plan:
-                    shape, openness, eyes_closed, outline_k = plan[name]
-                    snap["props"][name] = {"shape": shape, "openness": _r(openness, 3),
-                                           "eyes_closed": bool(eyes_closed), "outline_k": _r(outline_k, 3),
-                                           "lit": lit}
-                else:
-                    snap["props"][name] = None
+        snap["props"] = self._props(plan)
         return snap
+
+    def faces_view(self):
+        """each prop's current plan and who sings: light enough to send ten times a second (web UI preview)."""
+        with self._lock:
+            plan, director = dict(self.plan), dict(self.director)
+        return {"props": self._props(plan), "director": director}
+
+    def _props(self, plan):
+        f, props = self.faces, {}
+        if f is None:
+            return props
+        lit = f.gate.open
+        for name in f.names:
+            if name in plan:
+                shape, openness, eyes_closed, outline_k = plan[name]
+                props[name] = {"shape": shape, "openness": _r(openness, 3), "eyes_closed": bool(eyes_closed),
+                               "outline_k": _r(outline_k, 3), "lit": lit}
+            else:
+                props[name] = None
+        return props
 
 
 def _r(v, n):

@@ -9,8 +9,9 @@ HTTP status server: FastAPI on uvicorn in a background thread (server.host:serve
   GET /status    Telemetry.snapshot(): mode, counters, timings, gate, title, each prop's shape
   GET /metrics   Prometheus text format: the [stats] numbers as counters and gauges
   GET /          the web UI (ui/index.html; scripts and styles under /ui/)
-  GET /events    Server-Sent Events: one "status" event per second, {"status", "health", "auth"}.
-                 At most MAX_STREAMS at once; streams end when the server stops.
+  GET /events    Server-Sent Events: "status" once a second, {"status", "health", "auth"}; and, when a
+                 faces callable is given, "faces" ten times a second, {"props", "director"}, for the
+                 face preview. At most MAX_STREAMS at once; streams end when the server stops.
 
 A failure to bind (port in use) is logged and the pipeline keeps running: the lights matter more
 than the status page, and a dead /healthz is itself the signal.
@@ -129,8 +130,9 @@ def _esc(v):
     return str(v).replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
 
 
-def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0):
-    """snapshot: callable returning a Telemetry snapshot dict. token: CAROLSYNC_TOKEN or None (see auth.py)."""
+def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, faces_interval_s=0.1):
+    """snapshot: callable returning a Telemetry snapshot dict. token: CAROLSYNC_TOKEN or None (see auth.py).
+    faces: optional callable returning Telemetry.faces_view(), streamed for the face preview."""
     app = FastAPI(title="CarolSync", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.stopping = threading.Event()
     app.state.streams = 0
@@ -149,12 +151,13 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0):
     def root():
         return FileResponse(os.path.join(UI_DIR, "index.html"), headers={"Cache-Control": "no-cache"})
 
-    def event():
+    def sse(name, payload):
+        return f"event: {name}\ndata: {json.dumps(payload, separators=(',', ':'))}\n\n"
+
+    def status_event():
         snap = snapshot()
         ok, checks = health(snap, stale_s)
-        data = json.dumps({"status": snap, "health": {"ok": ok, "checks": checks}, "auth": token is not None},
-                          separators=(",", ":"))
-        return f"event: status\ndata: {data}\n\n"
+        return sse("status", {"status": snap, "health": {"ok": ok, "checks": checks}, "auth": token is not None})
 
     @app.get("/events")
     async def events(request: Request):
@@ -165,9 +168,16 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0):
         async def stream():
             try:
                 yield "retry: 3000\n\n"
+                tick = faces_interval_s if faces is not None else interval_s
+                next_status = 0.0
                 while not app.state.stopping.is_set() and not await request.is_disconnected():
-                    yield event()
-                    await asyncio.sleep(interval_s)
+                    now = time.monotonic()
+                    if now >= next_status:
+                        yield status_event()
+                        next_status = now + interval_s
+                    if faces is not None:
+                        yield sse("faces", faces())
+                    await asyncio.sleep(tick)
             finally:
                 app.state.streams -= 1
 

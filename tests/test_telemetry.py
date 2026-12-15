@@ -138,3 +138,20 @@ def test_snapshot_with_a_pipeline():
     assert s["props"] == {"CS_Prop1": {"shape": "O", "openness": 0.812, "eyes_closed": False, "outline_k": 1.0,
                                        "lit": True},
                           "CS_Prop2": None}
+
+
+def test_faces_view_matches_the_snapshot():
+    tel = Telemetry()
+    assert tel.faces_view() == {"props": {}, "director": {}}
+    tel.attach(analyzer=FakeAnalyzer(), faces=FakeFaces(), clock=FakeClockRelocks())
+    tel.set_plan({"CS_Prop1": ("MBP", 0.1, True, 0.5)}, "duet", None)
+    v = tel.faces_view()
+    json.dumps(v)
+    assert v == {"props": tel.snapshot()["props"], "director": {"mode": "duet", "singers": None}}
+    assert v["props"]["CS_Prop1"] == {"shape": "MBP", "openness": 0.1, "eyes_closed": True, "outline_k": 0.5,
+                                      "lit": True}
+    FakeFaces.gate.open = False
+    try:
+        assert tel.faces_view()["props"]["CS_Prop1"]["lit"] is False
+    finally:
+        FakeFaces.gate.open = True

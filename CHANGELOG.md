@@ -13,6 +13,9 @@
   Server-Sent Events (`/events`, one update per second, at most 8 viewers). A login page when
   `CAROLSYNC_TOKEN` is set. Strict Content-Security-Policy (no inline script), and all page text
   is set as text, so a song title cannot inject markup.
+- Face preview in the web UI: each prop drawn with its current mouth shape (all ten Papagayo
+  shapes), openness as brightness, eyes and outline dimming, ten times a second over a light
+  `faces` event (`Telemetry.faces_view()`).
 
 ### Changed
 

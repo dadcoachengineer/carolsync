@@ -292,3 +292,56 @@ def test_stop_ends_open_streams_promptly():
     assert time.monotonic() - t0 < 1.5 and not srv._thread.is_alive()
     t.join(2)
     assert not t.is_alive()
+
+
+def test_events_carry_faces_between_status_updates():
+    app = None
+    calls = {"status": 0, "faces": 0}
+    face = {"props": {"CS_Prop1": {"shape": "O", "openness": 0.5, "eyes_closed": False, "outline_k": 1.0,
+                                   "lit": True}}, "director": {"mode": "singing", "singers": "high"}}
+
+    def status():
+        calls["status"] += 1
+        return HEALTHY
+
+    def faces():
+        calls["faces"] += 1
+        if calls["faces"] >= 6:
+            app.state.stopping.set()
+        return face
+
+    app = make_app(status, interval_s=60, faces=faces, faces_interval_s=0.01)
+    with TestClient(app, base_url="http://127.0.0.1:8020").stream("GET", "/events") as r:
+        body = "".join(r.iter_text())
+    names = [b.split("\n", 1)[0] for b in body.split("\n\n") if b.startswith("event: ")]
+    assert names == ["event: status"] + ["event: faces"] * 6                    # status once, faces each tick
+    first_face = next(b for b in body.split("\n\n") if b.startswith("event: faces"))
+    assert json.loads(first_face.split("data: ", 1)[1]) == face
+
+
+def test_ui_draws_every_mouth_shape():
+    """app.js has a mouth for each shape the rig knows (faces.SHAPES)."""
+    from faces import SHAPES
+    with open(os.path.join(os.path.dirname(__file__), "..", "sidecar", "ui", "app.js")) as fh:
+        js = fh.read()
+    block = js[js.index("const MOUTHS = {"):js.index("};", js.index("const MOUTHS = {"))]
+    keys = set(re.findall(r"^\s+(\w+):", block, re.M))
+    assert keys == set(SHAPES)
+
+
+def test_sidecar_server_streams_faces(monkeypatch):
+    import sidecar
+    from telemetry import Telemetry
+    monkeypatch.delenv("CAROLSYNC_TOKEN", raising=False)
+    monkeypatch.setattr(sidecar, "log", lambda m, **k: None)
+    srv = sidecar.start_server({"server": {"host": "127.0.0.1", "port": 0}}, Telemetry())
+    assert srv is not None
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{srv.port}/events", timeout=5) as r:
+            for line in r:
+                if line.startswith(b"event: faces"):
+                    data = json.loads(next(r).decode().split("data: ", 1)[1])
+                    assert data == {"props": {}, "director": {}}
+                    break
+    finally:
+        srv.stop()
