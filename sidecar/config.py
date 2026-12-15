@@ -405,8 +405,8 @@ def validate(raw):
         raise ConfigError([_message(err) for err in e.errors()], warnings)
     s = model.server
     if s.enabled and s.host not in ("127.0.0.1", "localhost", "::1"):
-        warnings.append(f"server.host: {s.host} exposes /status and /metrics beyond this machine without "
-                        "authentication; they are read-only, but keep it on a trusted network")
+        warnings.append(f"server.host: {s.host} listens beyond this machine; the sidecar then requires "
+                        "CAROLSYNC_TOKEN (16+ characters) in its environment and refuses to listen without it")
     names = [o.name for o in model.fpp.overlays]
     v = model.director.voices
     for part in ("low", "high", "male", "female"):

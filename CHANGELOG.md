@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Access control for the status server (`sidecar/auth.py`). `CAROLSYNC_TOKEN` (16+ characters)
+  turns on token auth: every route except `/healthz` needs `Authorization: Bearer <token>` or a
+  session cookie from `POST /login` (HttpOnly, SameSite=Strict, derived from the token, so
+  changing the token signs everyone out). Failed logins are limited to 5 per minute per client.
+  Writes from another origin are refused.
+
+### Changed
+
+- Without `CAROLSYNC_TOKEN`, the status server answers only requests addressed to localhost, and
+  refuses to start on a non-localhost `server.host` (an `[http]` error; the faces keep running).
+  A token shorter than 16 characters is refused the same way.
+
 ## 0.2.0 (2026-12-14): hardening
 
 Pipeline, sync and face rendering are unchanged. Upgrading from 0.1.0: [docs/upgrading.md](docs/upgrading.md).

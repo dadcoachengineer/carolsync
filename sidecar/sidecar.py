@@ -297,13 +297,21 @@ def start_server(cfg, tel):
     if not s.get("enabled", True):
         return None
     try:
+        import auth
         from server import Server, make_app
     except ImportError as e:                          # fastapi/uvicorn missing from a custom image
         log(f"[http] status server unavailable ({e}); the faces keep running without it", level="error")
         return None
-    srv = Server(make_app(tel.snapshot, s.get("stale_s", 5.0)), s.get("host", "127.0.0.1"), s.get("port", 8020),
-                 log=log)
-    return srv if srv.start() else None
+    host, token = s.get("host", "127.0.0.1"), auth.token_from_env(os.environ)
+    ok, reason = auth.bind_policy(host, token)
+    if not ok:
+        log(f"[http] {reason}. The faces keep running without the status server.", level="error")
+        return None
+    srv = Server(make_app(tel.snapshot, s.get("stale_s", 5.0), token), host, s.get("port", 8020), log=log)
+    if srv.start():
+        log(f"[http] access: {'token required (CAROLSYNC_TOKEN)' if token else 'localhost only, no token'}")
+        return srv
+    return None
 
 
 def main():

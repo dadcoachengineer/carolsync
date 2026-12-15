@@ -81,7 +81,7 @@ def test_nothing_attached_is_unhealthy():
 # ---- endpoints ----
 
 def client(s=HEALTHY):
-    return TestClient(make_app(lambda: s))
+    return TestClient(make_app(lambda: s), base_url="http://127.0.0.1:8020")     # no token: localhost only
 
 
 def test_healthz_codes():

@@ -38,8 +38,8 @@ first: 0.2.0 refuses to start on a config with errors (exit code 2, each error i
   `analysis.visemes` apply within about 2 s without a restart; other edits log "restart
   required". Calibration no longer needs a restart per step ([calibration.md](calibration.md)).
 - **Structured logs.** `LOG_FORMAT=json` in `.env`, then `docker compose up -d`.
-- **Monitoring.** Point Prometheus at `/metrics` (bind `server.host` to a LAN address on a
-  trusted network first; the endpoints have no authentication).
+- **Monitoring.** Point Prometheus at `/metrics`. Scraping from another machine needs
+  `server.host` on a LAN address and `CAROLSYNC_TOKEN` set (0.3.0 and later).
 
 ### Rolling back
 
