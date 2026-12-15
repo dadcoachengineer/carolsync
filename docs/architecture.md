@@ -41,5 +41,11 @@ dies, it respawns in place.
 **Fail closed for the show.** The gate is the only thing that enables overlays. Unknown
 playlist, FPP unreachable or an exception: overlays are cleared and disabled.
 
+**Titles are decoded from XML entities.** Icecast 2.4's `status-json.xsl` returns characters
+outside Latin-1 in song titles as XML entities (`&#339;`). Titles CarolSync shows are decoded; if
+you read the title from Icecast yourself, decode it the same way (`decode_title` in
+`sidecar/icy.py`: numeric entities and the five XML names only, not `html.unescape`, which also
+rewrites text like `&notes`).
+
 **Never change FPP configuration.** Creating or resizing overlays is a human decision; the
 client reports a size mismatch and writes what fits.
