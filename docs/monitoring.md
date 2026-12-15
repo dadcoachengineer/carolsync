@@ -37,7 +37,7 @@ in the scrape config.
 | Endpoint | What it returns |
 |---|---|
 | `/healthz` | 200 when audio is flowing in and out, the analyzer is alive, and FPP was written in the last `server.stale_s` seconds (or the gate is closed); otherwise 503. The body names the failing check. |
-| `/status` | JSON: mode, counters, backlog, FPP write times, gate, relocks, the now-playing title, and each prop's current mouth shape. |
+| `/status` | JSON: mode, counters, backlog, FPP write times, gate, relocks, the now-playing title, each prop's current mouth shape, and each prop's voice (`voices`: `low`, `high`, `any` for an untagged prop that sings only when everyone does, or `all` when there is no low/high split). |
 | `/metrics` | Prometheus text format: the `[stats]` numbers as counters and gauges (`carolsync_face_updates_total`, `carolsync_fpp_write_seconds`, `carolsync_gate_open`, ...). Hit rate is `rate(carolsync_face_updates_total{result="hit"}[5m]) / rate(carolsync_face_updates_total[5m])`. |
 
 ```bash

@@ -12,6 +12,8 @@ title    the now-playing title, decoded (icy.decode_title), set when its audio l
          ring, so it matches what the yard hears
 props    the director's latest plan per prop (shape, openness, eyes, outline), recorded even while
          the gate is closed; `lit` in the snapshot says whether FPP is showing it
+voices   each prop's part from the running Director: low, high, any (untagged, sings only when all
+         do) or all (no low/high split); with director.singers it tells who is singing right now
 """
 import base64
 import statistics
@@ -118,6 +120,7 @@ class Telemetry:
                            "write_ms_p95": _r(p95, 1), "last_write_age_s": age("fpp_write")}
             snap["gate"] = {"open": f.gate.open, "enabled": f.gate.enabled, "playlists": sorted(f.gate.allow)}
         snap["props"] = self._props(plan)
+        snap["voices"] = self._voices()
         return snap
 
     def faces_view(self):
@@ -157,6 +160,14 @@ class Telemetry:
             buf = rig.render(shape, openness, eyes_closed=bool(eyes_closed), outline_k=outline_k)
             out[name] = base64.b64encode(buf[:rig.nodes * 3]).decode("ascii")
         return out
+
+    def _voices(self):
+        """each prop's part from the running Director (see Director.voice_of); {} before the faces start."""
+        f = self.faces
+        d = getattr(f, "director", None)
+        if f is None or d is None:
+            return {}
+        return {name: d.voice_of(name) for name in f.names}
 
     def _props(self, plan):
         f, props = self.faces, {}

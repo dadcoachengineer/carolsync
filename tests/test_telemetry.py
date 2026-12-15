@@ -9,6 +9,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "sidecar"))
 from icy import decode_title                              # noqa: E402
+from director import Director                             # noqa: E402
 from telemetry import Telemetry                           # noqa: E402
 
 
@@ -85,6 +86,7 @@ def test_title_is_decoded_and_counted():
 def test_snapshot_without_a_pipeline():
     snap = Telemetry().snapshot()
     assert snap["mode"] is None and snap["analysis"] is None and snap["fpp"] is None and snap["props"] == {}
+    assert snap["voices"] == {}
     json.dumps(snap)
 
 
@@ -99,6 +101,11 @@ class FakeAnalyzer:
 
 class FakeFaces:
     names = ["CS_Prop1", "CS_Prop2"]
+
+    class director:
+        @staticmethod
+        def voice_of(name):
+            return {"CS_Prop1": "low", "CS_Prop2": "high"}[name]
 
     class fpp:
         host, errors = "fpp.example", 3
@@ -138,6 +145,7 @@ def test_snapshot_with_a_pipeline():
     assert s["props"] == {"CS_Prop1": {"shape": "O", "openness": 0.812, "eyes_closed": False, "outline_k": 1.0,
                                        "lit": True},
                           "CS_Prop2": None}
+    assert s["voices"] == {"CS_Prop1": "low", "CS_Prop2": "high"}   # unplanned props have a voice too
 
 
 def test_faces_view_matches_the_snapshot():
@@ -214,3 +222,13 @@ def test_faces_layout_is_each_props_node_grid():
     json.dumps(lay)
     g = _demo_map()["geom"]
     assert lay == {"CS_Prop1": {"w": g["w"], "h": g["h"], "pts": g["pts"]}, "CS_Prop2": None}
+def test_voices_follow_a_hot_reloaded_director():
+    class Faces(FakeFaces):
+        pass
+    f = Faces()
+    tel = Telemetry()
+    tel.attach(faces=f)
+    f.director = Director(f.names, {"voices": {"low": ["CS_Prop1"], "high": ["CS_Prop2"]}})
+    assert tel.snapshot()["voices"] == {"CS_Prop1": "low", "CS_Prop2": "high"}
+    f.director = Director(f.names, {"voices": {"mode": "all", "low": ["CS_Prop1"], "high": ["CS_Prop2"]}})
+    assert tel.snapshot()["voices"] == {"CS_Prop1": "all", "CS_Prop2": "all"}
