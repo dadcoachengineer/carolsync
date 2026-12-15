@@ -13,6 +13,7 @@ title    the now-playing title, decoded (icy.decode_title), set when its audio l
 props    the director's latest plan per prop (shape, openness, eyes, outline), recorded even while
          the gate is closed; `lit` in the snapshot says whether FPP is showing it
 """
+import base64
 import statistics
 import threading
 import time
@@ -120,10 +121,42 @@ class Telemetry:
         return snap
 
     def faces_view(self):
-        """each prop's current plan and who sings: light enough to send ten times a second (web UI preview)."""
+        """each prop's current plan and who sings, and px: {prop: base64 of the RGB bytes the rig renders
+        for that plan, one triplet per node, or None before the first plan}. The bytes are what FPP gets
+        while the gate is open (and would get while it is closed). Sent ten times a second."""
         with self._lock:
             plan, director = dict(self.plan), dict(self.director)
-        return {"props": self._props(plan), "director": director}
+        return {"props": self._props(plan), "director": director, "px": self._pixels(plan)}
+
+    def faces_layout(self):
+        """{prop: {"w", "h", "pts": [[node, row, col], ...]} or None}: where each node sits in the
+        xLights model (the face map's geom; node 1-based, row down). Fixed until a restart."""
+        f = self.faces
+        if f is None:
+            return {}
+        maps = getattr(f, "maps", None) or {}
+        out = {}
+        for name in f.names:
+            g = (maps.get(name) or {}).get("geom")
+            ok = isinstance(g, dict) and isinstance(g.get("pts"), list)
+            out[name] = {"w": g["w"], "h": g["h"], "pts": g["pts"]} if ok else None
+        return out
+
+    def _pixels(self, plan):
+        f = self.faces
+        rigs = getattr(f, "rigs", None) if f is not None else None
+        if not rigs:
+            return {}
+        out = {}
+        for name in f.names:
+            rig = rigs.get(name)
+            if rig is None or name not in plan:
+                out[name] = None
+                continue
+            shape, openness, eyes_closed, outline_k = plan[name]
+            buf = rig.render(shape, openness, eyes_closed=bool(eyes_closed), outline_k=outline_k)
+            out[name] = base64.b64encode(buf[:rig.nodes * 3]).decode("ascii")
+        return out
 
     def _props(self, plan):
         f, props = self.faces, {}

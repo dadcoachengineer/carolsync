@@ -11,6 +11,14 @@
     every part. Tagging every prop `voice: any` says that is intended.
   - Face map keys CarolSync does not use (for example a `"bow"` range outside `"accents"`).
   - An unknown `faces.colors.*_rgb` key now points to `faces.colors.accents`.
+- `GET /api/faces` (the preview data once, for clients that poll) and `GET /api/faces/layout`
+  (each prop's node grid). The `faces` event carries `px`: each prop's RGB bytes, base64.
+
+### Changed
+
+- Web UI: the face preview draws each prop's real pixels where its nodes sit in your xLights
+  model, in the exact colors sent to FPP, instead of a generic face. Dimmed while the gate is
+  closed.
 
 ### Fixed
 

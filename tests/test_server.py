@@ -319,14 +319,31 @@ def test_events_carry_faces_between_status_updates():
     assert json.loads(first_face.split("data: ", 1)[1]) == face
 
 
-def test_ui_draws_every_mouth_shape():
-    """app.js has a mouth for each shape the rig knows (faces.SHAPES)."""
-    from faces import SHAPES
+def test_ui_draws_pixels_on_the_layout():
+    """app.js reads the layout route the server serves and the px field telemetry sends."""
     with open(os.path.join(os.path.dirname(__file__), "..", "sidecar", "ui", "app.js")) as fh:
         js = fh.read()
-    block = js[js.index("const MOUTHS = {"):js.index("};", js.index("const MOUTHS = {"))]
-    keys = set(re.findall(r"^\s+(\w+):", block, re.M))
-    assert keys == set(SHAPES)
+    assert 'fetch("/api/faces/layout"' in js and "px: f.px" in js
+
+
+def test_api_faces_and_layout():
+    face = {"props": {"CS_Prop1": None}, "director": {}, "px": {"CS_Prop1": None}}
+    lay = {"CS_Prop1": {"w": 2, "h": 1, "pts": [[1, 0, 0], [2, 0, 1]]}}
+    c = TestClient(make_app(lambda: HEALTHY, faces=lambda: face, layout=lambda: lay),
+                   base_url="http://127.0.0.1:8020")
+    assert c.get("/api/faces").json() == face
+    assert c.get("/api/faces/layout").json() == lay
+    bare = TestClient(make_app(lambda: HEALTHY), base_url="http://127.0.0.1:8020")
+    assert bare.get("/api/faces").status_code == 404 and bare.get("/api/faces/layout").status_code == 404
+
+
+def test_api_faces_needs_the_token():
+    app = make_app(lambda: HEALTHY, token="faces-test-token-0123456789", faces=lambda: {}, layout=lambda: {})
+    c = TestClient(app, base_url="http://cs.lan:8020")
+    assert c.get("/api/faces", headers={"Accept": "application/json"}).status_code == 401
+    assert c.get("/api/faces/layout", headers={"Accept": "application/json"}).status_code == 401
+    auth = {"Authorization": "Bearer faces-test-token-0123456789"}
+    assert c.get("/api/faces/layout", headers=auth).status_code == 200
 
 
 def test_sidecar_server_streams_faces(monkeypatch):
@@ -341,7 +358,7 @@ def test_sidecar_server_streams_faces(monkeypatch):
             for line in r:
                 if line.startswith(b"event: faces"):
                     data = json.loads(next(r).decode().split("data: ", 1)[1])
-                    assert data == {"props": {}, "director": {}}
+                    assert data == {"props": {}, "director": {}, "px": {}}
                     break
     finally:
         srv.stop()

@@ -142,12 +142,12 @@ def test_snapshot_with_a_pipeline():
 
 def test_faces_view_matches_the_snapshot():
     tel = Telemetry()
-    assert tel.faces_view() == {"props": {}, "director": {}}
+    assert tel.faces_view() == {"props": {}, "director": {}, "px": {}}
     tel.attach(analyzer=FakeAnalyzer(), faces=FakeFaces(), clock=FakeClockRelocks())
     tel.set_plan({"CS_Prop1": ("MBP", 0.1, True, 0.5)}, "duet", None)
     v = tel.faces_view()
     json.dumps(v)
-    assert v == {"props": tel.snapshot()["props"], "director": {"mode": "duet", "singers": None}}
+    assert v == {"props": tel.snapshot()["props"], "director": {"mode": "duet", "singers": None}, "px": {}}
     assert v["props"]["CS_Prop1"] == {"shape": "MBP", "openness": 0.1, "eyes_closed": True, "outline_k": 0.5,
                                       "lit": True}
     FakeFaces.gate.open = False
@@ -155,3 +155,62 @@ def test_faces_view_matches_the_snapshot():
         assert tel.faces_view()["props"]["CS_Prop1"]["lit"] is False
     finally:
         FakeFaces.gate.open = True
+
+
+# ---- the pixel preview: exact rig output on each prop's real node layout ----
+
+def _demo_map():
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
+    from import_xlights import convert
+    return convert(os.path.join(os.path.dirname(__file__), "fixtures", "demo_layout.xml"),
+                   {"Demo Ornament": "CS_Demo1"})["CS_Demo1"]
+
+
+class RigFaces(FakeFaces):
+    """two props on the demo face; CS_Prop2's face map has no node layout"""
+
+    def __init__(self, overlay_channels=None):
+        from faces import FaceRig
+        fmap = _demo_map()
+        bare = {k: v for k, v in fmap.items() if k != "geom"}
+        self.maps = {"CS_Prop1": fmap, "CS_Prop2": bare}
+        self.rigs = {"CS_Prop1": FaceRig("CS_Prop1", fmap, channel_count=overlay_channels),
+                     "CS_Prop2": FaceRig("CS_Prop2", bare)}
+
+
+def test_preview_pixels_are_the_bytes_fpp_gets():
+    import base64
+    faces = RigFaces(overlay_channels=330)              # overlay larger than the face: tail not sent
+    tel = Telemetry()
+    tel.attach(analyzer=FakeAnalyzer(), faces=faces, clock=FakeClockRelocks())
+    tel.set_plan({"CS_Prop1": ("O", 0.7, False, 0.8)}, "singing", "all")
+    px = tel.faces_view()["px"]
+    assert px["CS_Prop2"] is None                        # no plan yet for this prop
+    got = base64.b64decode(px["CS_Prop1"])
+    want = faces.rigs["CS_Prop1"].render("O", 0.7, eyes_closed=False, outline_k=0.8)
+    assert got == want[:106 * 3] and len(got) == 106 * 3 and any(got)
+    tel.set_plan({"CS_Prop1": ("O", 0.7, True, 0.8)}, "singing", "all")
+    assert base64.b64decode(tel.faces_view()["px"]["CS_Prop1"]) != got     # eyes closed changes the pixels
+
+
+def test_preview_pixels_follow_a_hot_reloaded_rig():
+    import base64
+    from faces import FaceRig
+    faces = RigFaces()
+    tel = Telemetry()
+    tel.attach(analyzer=FakeAnalyzer(), faces=faces, clock=FakeClockRelocks())
+    tel.set_plan({"CS_Prop1": ("rest", 0.0, False, 1.0)}, "singing", "all")
+    before = base64.b64decode(tel.faces_view()["px"]["CS_Prop1"])
+    faces.rigs = {"CS_Prop1": FaceRig("CS_Prop1", _demo_map(), colors={"outline_rgb": [200, 0, 0]})}
+    after = base64.b64decode(tel.faces_view()["px"]["CS_Prop1"])
+    assert before[0:3] == bytes((10, 90, 30)) and after[0:3] == bytes((200, 0, 0))   # node 1 is outline
+
+
+def test_faces_layout_is_each_props_node_grid():
+    tel = Telemetry()
+    assert tel.faces_layout() == {}
+    tel.attach(analyzer=FakeAnalyzer(), faces=RigFaces(), clock=FakeClockRelocks())
+    lay = tel.faces_layout()
+    json.dumps(lay)
+    g = _demo_map()["geom"]
+    assert lay == {"CS_Prop1": {"w": g["w"], "h": g["h"], "pts": g["pts"]}, "CS_Prop2": None}

@@ -11,7 +11,10 @@ HTTP status server: FastAPI on uvicorn in a background thread (server.host:serve
   GET /          the web UI (ui/index.html; scripts and styles under /ui/)
   GET /events    Server-Sent Events: "status" once a second, {"status", "health", "auth"}; and, when a
                  faces callable is given, "faces" ten times a second, {"props", "director"}, for the
-                 face preview. At most MAX_STREAMS at once; streams end when the server stops.
+                 face preview, with px: each prop's RGB bytes, base64. At most MAX_STREAMS at once;
+                 streams end when the server stops.
+  GET /api/faces         the same faces payload once, for clients that poll (the FPP plugin)
+  GET /api/faces/layout  each prop's node positions from its xLights model, to draw px on
   GET /api/sync  the running face_offset_ms and what config.yaml says (sync_control.py); when a
   PUT /api/sync  SyncControl is given. PUT {"face_offset_ms": n} applies n at once (0..10000).
                  Status events then carry "sync" too.
@@ -144,12 +147,13 @@ def _esc(v):
 
 
 def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, faces_interval_s=0.1, sync=None,
-             editor=None, tail=None):
+             editor=None, tail=None, layout=None):
     """snapshot: callable returning a Telemetry snapshot dict. token: CAROLSYNC_TOKEN or None (see auth.py).
     faces: optional callable returning Telemetry.faces_view(), streamed for the face preview.
     sync: optional SyncControl, for the sync slider (/api/sync).
     editor: optional ConfigEditor, for the config editor (/api/config).
-    tail: optional logs.Tail, for the log tail (/api/logs and "log" events)."""
+    tail: optional logs.Tail, for the log tail (/api/logs and "log" events).
+    layout: optional callable returning Telemetry.faces_layout(), for /api/faces/layout."""
     app = FastAPI(title="CarolSync", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.stopping = threading.Event()
     app.state.streams = 0
@@ -178,6 +182,16 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
         if sync is not None:
             payload["sync"] = sync.state()
         return sse("status", payload)
+
+    if faces is not None:
+        @app.get("/api/faces")
+        def get_faces():
+            return faces()
+
+    if layout is not None:
+        @app.get("/api/faces/layout")
+        def get_layout():
+            return layout()
 
     if sync is not None:
         @app.get("/api/sync")

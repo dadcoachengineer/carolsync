@@ -130,7 +130,7 @@ PyTorch, `analysis.mode: midside`).
 
 ## Day to day
 
-- **Web UI:** live status, a preview of every face, a sync slider and a config editor.
+- **Web UI:** live status, every prop as it looks in your show, a sync slider and a config editor.
   [docs/web-ui.md](docs/web-ui.md)
 - **Monitoring:** the stats line, JSON logs, `/healthz`, `/status` and Prometheus `/metrics`.
   [docs/monitoring.md](docs/monitoring.md)
@@ -176,7 +176,7 @@ PyTorch, `analysis.mode: midside`).
 
 ## Roadmap
 
-- **Next:** a setup wizard, an FPP plugin, and previews drawn from your real xLights models.
+- **Next:** a setup wizard and an FPP plugin.
 - **Later:** lyric-aligned mouths from synced lyrics where available.
 
 ## Development

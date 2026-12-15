@@ -25,14 +25,14 @@ Up to 8 browsers can have the page open at once.
 | Health | The three `/healthz` checks: audio in and out, analyzer, FPP writes |
 | Sync | The running `face_offset_ms`, with a slider and nudge buttons (below) |
 | Pipeline | Mode, hit rate this minute, face updates, skipped, backlog, compute per block, FPP write times and errors, relocks, uptime |
-| Props | A face preview per prop and a table of its shape, openness, eyes and lit state |
+| Props | Each prop as it looks in your show, and a table of its shape, openness, eyes and lit state |
 | Logs | The last 500 log lines, live, with level, tag and text filters (below) |
 | Config editor | `config.yaml` as text, with Check and Save (below) |
 
-Status updates once a second; the face preview ten times a second. The preview is a neutral
-drawing of what each prop is showing: the mouth shape, eyes and outline. The real prop changes
-mouth brightness with openness, not size, and the preview does the same. It is for monitoring, not
-for judging sync: calibrate by eye at the display.
+Status updates once a second; the face preview ten times a second. The preview draws each prop's
+pixels where its nodes sit in your xLights model, in the exact colors CarolSync sends to FPP. While
+the gate is closed FPP shows nothing, and the preview shows what the prop would show, dimmed and
+marked "not live". It is for monitoring, not for judging sync: calibrate by eye at the display.
 
 ## Sync
 
@@ -107,6 +107,8 @@ a token is set). Writes must be `Content-Type: application/json`.
 | Endpoint | Does |
 |---|---|
 | `GET /events` | Server-Sent Events: `status` once a second, `faces` ten times a second, `log` with new log lines |
+| `GET /api/faces` | The `faces` event once: each prop's plan, who sings, and `px`, its RGB bytes (base64, 3 per node) |
+| `GET /api/faces/layout` | Each prop's node grid from its xLights model: `{"w", "h", "pts": [[node, row, col], ...]}` |
 | `GET /api/logs?since=N` | Log lines after sequence number `N` (the newest 200 without `since`), secrets masked |
 | `GET /api/sync`, `PUT /api/sync` | Read or set the running offset: `{"face_offset_ms": 2150}` |
 | `GET /api/config` | `config.yaml` as text (password masked), its `hash`, and whether saving is possible |
