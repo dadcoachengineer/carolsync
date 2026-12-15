@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "sidecar"))
 from icy import decode_title                              # noqa: E402
 from director import Director                             # noqa: E402
-from telemetry import Telemetry                           # noqa: E402
+from telemetry import Telemetry, stream_view              # noqa: E402
 
 
 @pytest.mark.parametrize("raw, want", [
@@ -88,6 +88,18 @@ def test_snapshot_without_a_pipeline():
     assert snap["mode"] is None and snap["analysis"] is None and snap["fpp"] is None and snap["props"] == {}
     assert snap["voices"] == {}
     json.dumps(snap)
+
+
+def test_stream_address_for_fpp():
+    tel = Telemetry()
+    assert tel.snapshot()["stream"] is None
+    tel.stream = stream_view({"icecast_host": "127.0.0.1", "icecast_port": 8010, "mount": "/carolsync.mp3"})
+    assert tel.snapshot()["stream"] == {"host": None, "port": 8010, "mount": "/carolsync.mp3"}
+    for local in ("localhost", "::1", "127.0.1.1"):
+        assert stream_view({"icecast_host": local, "icecast_port": 9000, "mount": "/x.mp3"})["host"] is None
+    assert stream_view({"icecast_host": "icecast.example", "icecast_port": 8000, "mount": "/x.mp3"}) == \
+        {"host": "icecast.example", "port": 8000, "mount": "/x.mp3"}
+    assert stream_view({"icecast_host": "192.0.2.5", "icecast_port": 8000, "mount": "/x.mp3"})["host"] == "192.0.2.5"
 
 
 class FakeAnalyzer:

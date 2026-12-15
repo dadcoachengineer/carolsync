@@ -16,6 +16,7 @@ voices   each prop's part from the running Director: low, high, any (untagged, s
          do) or all (no low/high split); with director.singers it tells who is singing right now
 """
 import base64
+import ipaddress
 import statistics
 import threading
 import time
@@ -40,6 +41,7 @@ class Telemetry:
         self.plan, self.director = {}, {}
         self.analyzer = self.faces = self.clock = None
         self.mqtt = None                              # ha_mqtt.Bridge, when Home Assistant is set up
+        self.stream = None                            # stream_view(republish): the address FPP plays
 
     # ---- writers ----
     def count(self, key, n=1):
@@ -123,6 +125,7 @@ class Telemetry:
         snap["props"] = self._props(plan)
         snap["voices"] = self._voices()
         snap["mqtt"] = self.mqtt.status() if self.mqtt is not None else None
+        snap["stream"] = self.stream
         return snap
 
     def faces_view(self):
@@ -184,6 +187,18 @@ class Telemetry:
             else:
                 props[name] = None
         return props
+
+
+def stream_view(republish):
+    """where FPP plays CarolSync's stream: {"host", "port", "mount"}. host is None when Icecast runs on
+    this computer (the compose setup), so the address is this computer's own with that port and mount;
+    otherwise it is the Icecast host the config names."""
+    host = republish.get("icecast_host") or "127.0.0.1"
+    try:
+        local = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        local = host.lower() == "localhost"
+    return {"host": None if local else host, "port": republish["icecast_port"], "mount": republish["mount"]}
 
 
 def _r(v, n):

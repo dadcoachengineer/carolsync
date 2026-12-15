@@ -39,7 +39,7 @@ from icy import IcyReader, set_title
 from reload import ConfigWatcher, signature
 from sync_control import SyncControl
 from config_editor import ConfigEditor
-from telemetry import Telemetry
+from telemetry import Telemetry, stream_view
 from version import __version__
 
 RUN = True
@@ -424,6 +424,7 @@ def main():
     sync = {"face_offset": s["face_offset_ms"] / 1000.0, "delay_ms": s["delay_ms"]}    # face_offset: hot-reloadable
 
     tel = Telemetry()
+    tel.stream = stream_view(cfg["republish"])
     faces = Faces(cfg, tel)
     analyzer = Analyzer(sr, frame_ms, cfg["analysis"], log=log)
     budget = (s["delay_ms"] + s["face_offset_ms"]) / 1000.0
