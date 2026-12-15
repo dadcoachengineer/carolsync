@@ -250,8 +250,10 @@ def spawn(args, tag="ffmpeg", on_line=None, **kw):
     return p
 
 
-# ffmpeg lines that say what it assumed, not that anything is wrong: info, not warning (issue #59)
-_FFMPEG_INFO = ("Guessed Channel Layout",)
+# ffmpeg lines that say what it assumed, not that anything is wrong: info, not warning (issue #59).
+# "detected only with low score": the decoder's short format probe (issue #81) on a stream joined
+# mid-frame; the format is still right.
+_FFMPEG_INFO = ("Guessed Channel Layout", "detected only with low score")
 
 
 def _pump(fd, tag, on_line=None):
