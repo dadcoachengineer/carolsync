@@ -10,8 +10,11 @@ Sidecar logging. Messages carry a [tag] prefix: [run] [config] [engine] [fpp] [i
                               line parses.
 
 tail keeps the last TAIL_LINES records for the web UI's log tail, with secrets (redact()) replaced
-by ******** first. It sees every record that goes through log() and uvicorn's [http] records; in the
-human format ffmpeg writes straight to stderr, so its lines reach the tail only with LOG_FORMAT=json.
+by ******** first. It sees every record that goes through log(), uvicorn's [http] records, and
+ffmpeg's lines (spawn()).
+
+Secrets registered with redact() are also masked in ffmpeg's own output, which prints the Icecast
+URL with its source password when it cannot connect (human: the raw line, masked; json: wrapped).
 
 log(msg) keeps the plain call style the modules use (engine, fpp and icy take any one-argument
 callable, so tests can pass list.append). The level comes from the caller when given, otherwise
@@ -107,8 +110,10 @@ class Tail(logging.Handler):
                     self.secrets.add(v)
                     self.secrets.add(urllib.parse.quote(v, safe=""))
 
-    def _mask(self, s):
-        for v in sorted(self.secrets, key=len, reverse=True):
+    def mask(self, s):
+        with self._tail_lock:
+            secrets = sorted(self.secrets, key=len, reverse=True)
+        for v in secrets:
             s = s.replace(v, MASK)
         return s
 
@@ -120,12 +125,13 @@ class Tail(logging.Handler):
                 m = f"[{hint}] {m}"
             tag, body = split_tag(m)
             exc = "".join(traceback.format_exception(*record.exc_info)).rstrip() if record.exc_info else None
+            body, exc = self.mask(body), self.mask(exc) if exc else None
             with self._tail_lock:
                 self.seq += 1
                 entry = {"seq": self.seq, "ts": round(record.created, 3), "level": record.levelname.lower(),
-                         "tag": tag, "msg": self._mask(body)}
+                         "tag": tag, "msg": body}
                 if exc:
-                    entry["exc"] = self._mask(exc)
+                    entry["exc"] = exc
                 self.lines.append(entry)
         except Exception:                             # logging must never take the caller down
             self.handleError(record)
@@ -227,10 +233,9 @@ def _excepthook(exc_type, exc, tb, thread=None):
 
 
 def spawn(args, tag="ffmpeg", **kw):
-    """subprocess.Popen with the child's stderr on ours (human) or wrapped line by line as
-    warnings under [tag] (json; ffmpeg runs at -loglevel warning, so every line is one)."""
-    if _format != "json":
-        return subprocess.Popen(args, stderr=sys.stderr, **kw)
+    """subprocess.Popen with the child's stderr read line by line: written to ours as printed, secrets
+    masked (human), or wrapped as warnings under [tag] (json; ffmpeg runs at -loglevel warning, so
+    every line is one). Either way each line also reaches the web UI's tail."""
     r, w = os.pipe()
     try:
         p = subprocess.Popen(args, stderr=w, **kw)
@@ -244,8 +249,16 @@ def spawn(args, tag="ffmpeg", **kw):
 
 
 def _pump(fd, tag):
+    json_mode = _format == "json"
     with os.fdopen(fd, "rb") as fh:
         for raw in fh:
-            line = raw.decode(errors="replace").rstrip()
+            text = raw.decode(errors="replace")
+            line = text.rstrip()
+            if json_mode:
+                if line:
+                    log(f"[{tag}] {tail.mask(line)}", level="warning")
+                continue
+            sys.stderr.write(tail.mask(text))
+            sys.stderr.flush()
             if line:
-                log(f"[{tag}] {line}", level="warning")
+                tail.handle(logging.LogRecord("ffmpeg", logging.WARNING, __file__, 0, f"[{tag}] {line}", None, None))

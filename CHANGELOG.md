@@ -39,6 +39,13 @@
 - `check.py`'s checks moved to `config.review()` so the editor runs the same ones; its output is
   unchanged.
 
+### Fixed
+
+- ffmpeg's error lines no longer put the Icecast source password in the container log: when the
+  push cannot connect, ffmpeg prints its output URL with the password. ffmpeg's stderr now passes
+  through the sidecar, which masks registered secrets (human format: the raw line otherwise
+  unchanged). Its lines also reach the web UI's log tail in both formats (#16).
+
 ## 0.2.0 (2026-12-14): hardening
 
 Pipeline, sync and face rendering are unchanged. Upgrading from 0.1.0: [docs/upgrading.md](docs/upgrading.md).
