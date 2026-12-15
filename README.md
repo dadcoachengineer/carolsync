@@ -158,6 +158,9 @@ PyTorch, `analysis.mode: midside`).
 
 - **Web UI:** live status, every prop as it looks in your show, a sync slider and a config editor.
   [docs/web-ui.md](docs/web-ui.md)
+- **In FPP:** the [CarolSync FPP plugin](https://github.com/dadcoachengineer/fpp-plugin-carolsync)
+  shows the same status, each prop and the sync control inside FPP. To connect it, press Connect in
+  FPP's Content Setup > CarolSync, then type the code it shows into CarolSync's web UI and press Allow.
 - **Monitoring:** the stats line, JSON logs, `/healthz`, `/status` and Prometheus `/metrics`.
   [docs/monitoring.md](docs/monitoring.md)
 - **Tuning:** which setting fixes which symptom. [docs/tuning.md](docs/tuning.md)
@@ -180,8 +183,12 @@ PyTorch, `analysis.mode: midside`).
   enables, clears and writes the overlays named in your config; it never creates or resizes overlays.
 - The status endpoints listen on localhost by default and then answer only requests addressed to
   localhost (so a web page in your browser cannot reach them by DNS rebinding). To bind
-  `server.host` to a LAN address, set `CAROLSYNC_TOKEN` (16+ characters) in `.env`; the sidecar
-  refuses to listen beyond localhost without it. The token is never logged. Use plain HTTP only
+  `server.host` to a LAN address, CarolSync needs an access code: the one the setup wizard showed
+  (kept in `config/token`), or `CAROLSYNC_TOKEN` (16+ characters) in `.env`. It refuses to listen
+  beyond localhost without one. The code is never logged.
+- Apps such as the FPP plugin connect only after you type their code and press Allow in the web UI.
+  Each gets its own key, which reaches status, the face preview and sync, not the config; remove it
+  under Connected apps. Use plain HTTP only
   on your own LAN; put a TLS reverse proxy in front for anything wider.
 - The web UI's config editor saves only if you make the config folder writable for the container
   ([docs/web-ui.md](docs/web-ui.md)); anyone who can open the page can then change the config. It
@@ -202,7 +209,7 @@ PyTorch, `analysis.mode: midside`).
 
 ## Roadmap
 
-- **Next:** a setup wizard and an FPP plugin.
+- **Next:** connections to Home Assistant and Remote Falcon.
 - **Later:** lyric-aligned mouths from synced lyrics where available.
 
 ## Development
