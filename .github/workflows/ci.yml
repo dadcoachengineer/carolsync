@@ -35,4 +35,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: docker build -t carolsync-icecast:ci icecast
+      - name: icecast starts again in the same container (#44)
+        run: |
+          echo "fs.protected_regular=$(cat /proc/sys/fs/protected_regular)"
+          docker run -d --name ice -e ICECAST_SOURCE_PASSWORD=ci-source -e ICECAST_ADMIN_PASSWORD=ci-admin carolsync-icecast:ci
+          sleep 3
+          docker stop -t 5 ice && docker start ice
+          sleep 3
+          docker logs ice
+          test "$(docker inspect -f '{{.State.Running}}' ice)" = true
+          docker exec ice sh -c 'ls -l /etc/icecast2 /tmp'
       - run: docker build --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu -t carolsync-sidecar:ci sidecar
