@@ -67,11 +67,14 @@ Open the "Config editor" card to see `config.yaml` as text, comments and all.
   on disk since you opened it, so a hand edit is never overwritten. It replaces the file in one
   step (a crash cannot leave it half written) and keeps the previous version as
   `config.yaml.bak`. The sidecar applies the live keys within about 2 s, as for a hand edit.
-- **The Icecast source password**, if `config.yaml` holds one, is shown as `"********"`. Leave that
-  line as is and the real value is kept; type a new value to change it. It never reaches the browser,
-  and is removed from every message the editor returns. If the password is written in a form the
-  editor cannot hide (a multi-line YAML value), the editor refuses to open: move it to
-  `ICECAST_SOURCE_PASSWORD` in `.env`, which is where it belongs anyway.
+- **The Icecast source password**, if `config.yaml` holds one, is shown as `"********"`. Keep the
+  `********` and the real value is kept (the comment after it may change); type a new value to change
+  it. Save refuses a `********` it has no password to put back for. The password never reaches the
+  browser, and is removed from every message the editor returns. If `config.yaml` holds it in a form
+  the editor cannot hide (a multi-line value, a YAML anchor, a commented-out `# source_pass:` line),
+  the editor refuses to open: move it to `ICECAST_SOURCE_PASSWORD` in `.env`, which is where it
+  belongs anyway.
+- **Not supported:** YAML anchors and aliases (`&name`, `*name`). Write the values out in full.
 
 ### Saving is off by default
 
