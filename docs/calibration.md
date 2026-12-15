@@ -23,8 +23,7 @@ Measure where your audience is (the street, or a car tuned to your FM station), 
    Watch again.
 4. Once the direction is clear, close in with 100 ms then 50 ms steps (the +10 buttons go finer).
 5. If you used the web UI, copy the final value into `config.yaml` under `sync:`. The web UI never
-   writes the file (the config folder is mounted read-only), and a restart goes back to what the
-   file says. The Sync card shows both values until they match.
+   writes the file, and a restart goes back to what the file says. The Sync card shows both values until they match.
 
 People tolerate mouths a little early better than late, so if you are between two values,
 take the larger one.

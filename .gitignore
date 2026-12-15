@@ -25,3 +25,6 @@ __pycache__/
 
 # browser test output (screenshots, page snapshots)
 .playwright-mcp/
+
+# written by install.sh on CPU-only hosts
+compose.override.yaml

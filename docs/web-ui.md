@@ -3,6 +3,34 @@
 The sidecar serves a single page at `/` on the status server (`server.host:server.port`, default
 `127.0.0.1:8020`).
 
+## First run: the setup wizard
+
+With no `config.yaml`, the sidecar starts only the web page, as a setup wizard, and prints a link
+and a setup code in its log (`./install.sh` shows them; or `docker compose logs sidecar`):
+
+```
+[setup]   http://192.0.2.5:8020/login#code=ABCD-EFGH-JKMN-PQRS-TUVW
+[setup] setup code: ABCD-EFGH-JKMN-PQRS-TUVW
+```
+
+The link signs you in by itself; the code after `#` never leaves your browser. The wizard listens on
+every network address of the host (`CAROLSYNC_SETUP_HOST` and `CAROLSYNC_SETUP_PORT` change that)
+and answers only with the code.
+
+It asks for the radio stream, FPP, your xLights layout file, voices and the playlist, checking each
+answer as you go: it listens to the stream, reads FPP's overlay models and playlists (it never
+changes FPP), and draws each prop from the face in your layout. **Save and start** runs the same
+checks as `check.py`, then writes `config.yaml`, `face_maps.json` and `token` to the config folder
+and starts CarolSync. From then on the page listens on your network with a new access code, shown once
+on the last step (that browser stays signed in, and the setup code in the log stops working). It is
+kept in `config/token`, readable with `sudo cat config/token`; `CAROLSYNC_TOKEN` in `.env` takes
+precedence, and with it set the wizard keeps that. An existing `face_maps.json` is kept as
+`face_maps.json.bak`. Every other setting starts at its default; change them later in the config
+editor.
+
+The wizard needs the sidecar (uid 10001) to be able to write the config folder, which `install.sh`
+arranges, and `ICECAST_SOURCE_PASSWORD` in `.env`. It says so if either is missing.
+
 ## Opening it
 
 - **On the sidecar host:** `http://127.0.0.1:8020/`.
@@ -76,28 +104,27 @@ Open the "Config editor" card to see `config.yaml` as text, comments and all.
   belongs anyway.
 - **Not supported:** YAML anchors and aliases (`&name`, `*name`). Write the values out in full.
 
-### Saving is off by default
+### Saving
 
-`compose.yaml` mounts the config folder read-only, and the sidecar runs as uid 10001, so out of the
-box the editor checks but cannot save. It says so, and shows no Save button. To edit, copy the lines
-you changed into `config.yaml` by hand; not the whole text, whose password line is only a placeholder.
+The editor saves only when the sidecar, which runs as uid 10001, may write the config folder and
+`config.yaml`. The folder too, because the editor writes a temporary file and `config.yaml.bak` next
+to `config.yaml`. Otherwise it checks but cannot save: it says so, and shows no Save button. To edit
+then, copy the lines you changed into `config.yaml` by hand; not the whole text, whose password line
+is only a placeholder.
 
-To let it save:
+`install.sh` gives uid 10001 the folder, so the setup wizard can save there; the editor can then
+save too. To set it up yourself:
 
-1. In `compose.yaml`, change `./config:/config:ro` to `./config:/config`.
-2. Let uid 10001 write the folder and the file. The folder too, because the editor writes a
-   temporary file and `config.yaml.bak` next to `config.yaml`:
+```bash
+sudo chown -R 10001 config
+```
 
-   ```bash
-   sudo chown -R 10001 config
-   ```
+You then edit those files with `sudo` (or through the web UI). If you would rather keep your own
+user as owner, any setup that gives uid 10001 write access to the folder and `config.yaml` works.
 
-   You then edit those files with `sudo` (or through the web UI). If you would rather keep your own
-   user as owner, any setup that gives uid 10001 write access to the folder and `config.yaml` works.
-3. `docker compose up -d`.
-
-The Config editor card then shows a Save button. Anyone who can open the page can now change your
-config, so on a LAN keep `CAROLSYNC_TOKEN` long and private. To go back, restore `:ro`.
+Anyone who can open the page can change your config, so on a LAN keep the access code long and
+private. To keep the editor check-only, mount the folder read-only: in `compose.yaml`, change
+`./config:/config` to `./config:/config:ro`.
 
 ## API
 

@@ -20,8 +20,25 @@
 - `/status` has `voices`: each prop's part from the running director (`low`, `high`, `any` for an
   untagged prop that sings only when everyone does, `all` when there is no low/high split). With
   `director.singers` it tells who is singing right now. For the FPP plugin's status page.
+- Setup wizard. With no `config.yaml`, the sidecar serves a setup wizard instead of exiting,
+  behind a one-time setup code it prints with a sign-in link. It listens to the radio stream, finds
+  FPP on the network and reads its overlay models and playlists (read-only), reads every singing
+  prop from the xLights layout (drawn from its own lights and matched to FPP by name), asks for
+  voices and the playlist, and writes `config.yaml`, `face_maps.json` and `token` after the same
+  checks as `check.py`. Then it starts CarolSync with a new access code, shown once and kept in
+  `config/token` (`CAROLSYNC_TOKEN` wins); the setup code in the log stops working.
+- `install.sh`: creates `.env` with random passwords, picks the GPU or CPU build
+  (`compose.override.yaml` on a host with no NVIDIA GPU), lets the sidecar write `./config`, starts
+  CarolSync and prints the wizard link.
 
 ### Changed
+
+- `compose.yaml` mounts `./config` read-write. Saving still needs uid 10001 to own the folder, which
+  `install.sh` arranges, so an existing install stays check-only until you change its owner. Mount
+  it `:ro` to keep the editor check-only for good.
+- The status server takes its token from `config/token` when `CAROLSYNC_TOKEN` is not set.
+- The importer's code moved to `sidecar/xlights.py`, shared with the wizard; `tools/import_xlights.py`
+  works as before.
 
 - Web UI: the face preview draws each prop's real pixels where its nodes sit in your xLights
   model, in the exact colors sent to FPP, instead of a generic face. Dimmed while the gate is

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CarolSync setup</title>
+  <link rel="icon" href="/ui/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/ui/app.css">
+  <script src="/ui/facegrid.js" defer></script>
+  <script src="/ui/setup.js" defer></script>
+</head>
+<body class="setup">
+  <header>
+    <h1>CarolSync setup <span id="version" class="muted"></span></h1>
+  </header>
+
+  <div class="wizard">
+    <ol id="steps" class="steps" aria-label="Setup steps">
+      <li data-step="welcome">Welcome</li>
+      <li data-step="radio">Radio station</li>
+      <li data-step="fpp">FPP</li>
+      <li data-step="props">Singing props</li>
+      <li data-step="voices">Voices</li>
+      <li data-step="playlist">Playlist</li>
+      <li data-step="done">Finish</li>
+    </ol>
+
+    <section class="card pane" data-pane="welcome">
+      <h2>Welcome</h2>
+      <p class="title">Let's get your props singing.</p>
+      <p>This takes about five minutes. You'll need:</p>
+      <ul>
+        <li>the address of the radio stream your show plays,</li>
+        <li>FPP running on this network, with a pixel overlay model for each singing prop,</li>
+        <li>your xLights layout file, <code>xlights_rgbeffects.xml</code>, from your show folder.</li>
+      </ul>
+      <p class="muted small">Nothing is saved, and nothing in FPP is changed, until the last step.</p>
+      <p id="welcome-gpu" class="muted small"></p>
+      <p id="welcome-icecast" class="err"></p>
+      <div class="row nav"><button type="button" class="primary" data-go="radio">Start</button></div>
+    </section>
+
+    <section class="card pane" data-pane="radio" hidden>
+      <h2>Radio station</h2>
+      <p>CarolSync listens to your show's radio stream, works out the singing, and passes the music on to FPP
+        about two seconds later, in step with the faces.</p>
+      <label class="field" for="stream">Stream address
+        <span class="tip" tabindex="0" role="note" aria-label="Help: stream address"
+              data-tip="The address your radio software or streaming service gives you for listeners, usually ending in .mp3. Paste it into a browser: if it starts playing, it's the right one.">?</span>
+      </label>
+      <input id="stream" type="url" placeholder="https://radio.example.com:8000/stream.mp3" autocomplete="off">
+      <div class="row"><button type="button" id="stream-test">Listen</button><span id="stream-result" class="small"></span></div>
+      <div class="row nav">
+        <button type="button" data-go="welcome">Back</button>
+        <button type="button" class="primary" id="radio-next" data-go="fpp" disabled>Next</button>
+      </div>
+    </section>
+
+    <section class="card pane" data-pane="fpp" hidden>
+      <h2>FPP</h2>
+      <p>CarolSync draws the faces through FPP's pixel overlay models. It only reads from FPP during setup.</p>
+      <div class="row"><button type="button" id="fpp-find">Look for FPP</button><span id="fpp-finding" class="muted small"></span></div>
+      <ul id="fpp-found" class="pick"></ul>
+      <label class="field" for="fpp-host">Or type its name or address
+        <span class="tip" tabindex="0" role="note" aria-label="Help: FPP address"
+              data-tip="The name or IP address you use to open FPP in a browser, such as fpp.local or 192.0.2.40.">?</span>
+      </label>
+      <div class="row"><input id="fpp-host" type="text" placeholder="fpp.local" autocomplete="off"><button type="button" id="fpp-use">Connect</button></div>
+      <p id="fpp-result" class="small"></p>
+      <div class="row nav">
+        <button type="button" data-go="radio">Back</button>
+        <button type="button" class="primary" id="fpp-next" data-go="props" disabled>Next</button>
+      </div>
+    </section>
+
+    <section class="card pane" data-pane="props" hidden>
+      <h2>Singing props</h2>
+      <p>Choose your xLights layout. CarolSync reads each prop's face from it, the same face you set up on
+        xLights' Faces tab, and matches it to an FPP overlay model.</p>
+      <label class="field" for="layout">xLights layout file
+        <span class="tip" tabindex="0" role="note" aria-label="Help: layout file"
+              data-tip="xlights_rgbeffects.xml, in your xLights show folder. In xLights: File > Show Folder shows where that is.">?</span>
+      </label>
+      <input id="layout" type="file" accept=".xml,text/xml">
+      <p id="layout-result" class="small"></p>
+      <div id="props" class="props"></div>
+      <div class="row nav">
+        <button type="button" data-go="fpp">Back</button>
+        <button type="button" class="primary" id="props-next" data-go="voices" disabled>Next</button>
+      </div>
+    </section>
+
+    <section class="card pane" data-pane="voices" hidden>
+      <h2>Voices</h2>
+      <p>In a duet, CarolSync can let some props sing the low part and others the high part. Leave everyone on
+        "Every part" to have every prop sing everything.</p>
+      <div id="voices" class="voices"></div>
+      <p id="voices-note" class="warn small"></p>
+      <div class="row nav">
+        <button type="button" data-go="props">Back</button>
+        <button type="button" class="primary" data-go="playlist">Next</button>
+      </div>
+    </section>
+
+    <section class="card pane" data-pane="playlist" hidden>
+      <h2>Playlist</h2>
+      <p>The faces only move while this FPP playlist is playing, so they stay out of the way of your other
+        sequences.</p>
+      <label class="field" for="playlist">FPP playlist that plays the radio
+        <span class="tip" tabindex="0" role="note" aria-label="Help: playlist"
+              data-tip="The playlist that plays CarolSync's stream through FPP. Don't have one yet? Make it in FPP (Content Setup > Playlists) with a media entry for the stream, then press Refresh.">?</span>
+      </label>
+      <div class="row"><select id="playlist"></select><button type="button" id="playlist-refresh">Refresh</button></div>
+      <div class="row nav">
+        <button type="button" data-go="voices">Back</button>
+        <button type="button" class="primary" id="playlist-next" data-go="done" disabled>Next</button>
+      </div>
+    </section>
+
+    <section class="card pane" data-pane="done" hidden>
+      <h2>Finish</h2>
+      <p class="title">Ready to save</p>
+      <dl id="summary" class="summary"></dl>
+      <p class="muted small">Saving writes <code>config.yaml</code> and <code>face_maps.json</code> to CarolSync's config
+        folder and gives this page a new access code, shown once; this browser stays signed in. Fine-tune
+        anything later in the config editor.</p>
+      <div id="finish-result" class="result"></div>
+      <div class="row nav" id="finish-nav">
+        <button type="button" data-go="playlist">Back</button>
+        <button type="button" class="primary" id="finish">Save and start</button>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

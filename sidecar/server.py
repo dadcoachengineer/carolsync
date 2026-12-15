@@ -42,6 +42,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 import auth
+import setup_wizard
 from config_editor import MAX_BYTES, EditorError
 
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
@@ -310,6 +311,102 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
     @app.get("/metrics")
     def prom():
         return PlainTextResponse(metrics(snapshot()), media_type="text/plain; version=0.0.4; charset=utf-8")
+
+    return app
+
+
+def make_setup_app(wizard, code):
+    """first-run setup (setup_wizard.py): the wizard page and its API, behind the one-time setup code,
+    with the same guard and headers as the full app. Everything else answers 503: not set up yet."""
+    app = FastAPI(title="CarolSync setup", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.stopping = threading.Event()
+    guard = auth.Guard(code)
+    guard.label = auth.SETUP_LABEL
+    auth.install(app, guard)
+
+    @app.middleware("http")
+    async def _headers(request, call_next):
+        resp = await call_next(request)
+        for k, v in SECURITY_HEADERS.items():
+            resp.headers.setdefault(k, v)
+        return resp
+
+    app.mount("/ui", StaticFiles(directory=UI_DIR), name="ui")
+
+    @app.get("/")
+    def root():
+        return FileResponse(os.path.join(UI_DIR, "setup.html"), headers={"Cache-Control": "no-cache"})
+
+    @app.get("/healthz")
+    def healthz():
+        return JSONResponse({"ok": False, "setup": True}, status_code=503)
+
+    async def body(request, cap=8192):
+        try:
+            data = json.loads(await auth.read_capped(request, cap))
+        except auth.TooLarge:
+            raise setup_wizard.SetupError("That's too large.", status=413)
+        except ValueError:
+            raise setup_wizard.SetupError("The request wasn't valid JSON.")
+        if not isinstance(data, dict):
+            raise setup_wizard.SetupError("The request wasn't a JSON object.")
+        return data
+
+    def answer(fn, *args):
+        async def run():
+            try:
+                return JSONResponse(await run_in_threadpool(fn, *args))
+            except setup_wizard.SetupError as e:
+                return JSONResponse({"error": str(e), "problems": e.problems}, status_code=e.status)
+        return run()
+
+    def failed(e):
+        return JSONResponse({"error": str(e), "problems": e.problems}, status_code=e.status)
+
+    @app.get("/api/setup")
+    def state():
+        return wizard.state()
+
+    @app.post("/api/setup/stream")
+    async def stream(request: Request):
+        try:
+            data = await body(request)
+        except setup_wizard.SetupError as e:
+            return failed(e)
+        return await answer(wizard.stream, str(data.get("url") or ""))
+
+    @app.post("/api/setup/fpp/find")
+    async def find(request: Request):
+        return await answer(wizard.find)
+
+    @app.post("/api/setup/fpp")
+    async def use_fpp(request: Request):
+        try:
+            data = await body(request)
+        except setup_wizard.SetupError as e:
+            return failed(e)
+        return await answer(wizard.use_fpp, str(data.get("host") or ""))
+
+    @app.post("/api/setup/layout")
+    async def layout(request: Request):
+        try:
+            data = await body(request, setup_wizard.MAX_LAYOUT_BYTES * 2)
+        except setup_wizard.SetupError as e:
+            return failed(e)
+        return await answer(wizard.layout, data.get("xml"))
+
+    @app.post("/api/setup/finish")
+    async def finish(request: Request):
+        try:
+            data = await body(request, 64 * 1024)
+            result = await run_in_threadpool(wizard.finish, data)
+        except setup_wizard.SetupError as e:
+            return failed(e)
+        resp = JSONResponse(result)
+        if result.get("token"):                       # the new access code: stay signed in across the restart
+            resp.set_cookie(auth.COOKIE, auth.session_value(result["token"]), max_age=auth.COOKIE_MAX_AGE,
+                            httponly=True, samesite="strict", secure=request.url.scheme == "https", path="/")
+        return resp
 
     return app
 

@@ -7,8 +7,8 @@ save() refuses a config with errors, refuses if the file changed on disk since i
 caller sends back the hash it was given), writes atomically (temp file, fsync, rename) and keeps the
 previous file as config.yaml.bak. The hot-reload watcher then applies it like any other edit.
 
-Saving needs the config folder writable by the sidecar: the shipped compose.yaml mounts it read-only,
-and then the editor only checks (writable() says why). The Icecast source password, if config.yaml
+Saving needs the config folder writable by the sidecar (uid 10001 in the image; install.sh arranges it);
+otherwise the editor only checks (writable() says why). The Icecast source password, if config.yaml
 holds one, never reaches the browser: read() shows it as SECRET_MASK, save() puts the real value back
 when that line comes back unchanged, and the real value is scrubbed from every message returned.
 """
@@ -68,8 +68,8 @@ class ConfigEditor:
         """(ok, reason). os.access sees both a read-only mount (EROFS) and file permissions."""
         folder = os.path.dirname(os.path.abspath(self.path))
         if not os.access(folder, os.W_OK):
-            return False, ("the config folder is read-only for the sidecar (compose.yaml mounts it :ro, or its "
-                           "owner is not the container user). See docs/web-ui.md to enable saving.")
+            return False, ("CarolSync can't write its config folder (it is mounted :ro, or not owned by the "
+                           "container user, uid 10001). See docs/web-ui.md to enable saving.")
         if os.path.exists(self.path) and not os.access(self.path, os.W_OK):
             return False, "config.yaml is not writable by the sidecar (file permissions). See docs/web-ui.md."
         return True, None

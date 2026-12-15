@@ -43,7 +43,7 @@ You need:
   A recent NVIDIA graphics card gives the best results; without one, CarolSync still works, with
   less accurate mouths.
 - **An internet radio station** to play between sequences, and the right to play it.
-- About an hour for the first setup.
+- About half an hour for the first setup, most of it in xLights and FPP.
 
 ## How it works
 
@@ -56,10 +56,36 @@ sound reaches your speakers, so the mouths land on the words. The technical desi
 ## Set it up
 
 > Status: 0.3.0. Runs nightly on one three-tree display. What changed: [changelog](CHANGELOG.md).
-> Upgrading: [docs/upgrading.md](docs/upgrading.md). A setup wizard and an FPP plugin are being
-> built; until they ship, setup uses the command line.
+> Upgrading: [docs/upgrading.md](docs/upgrading.md).
 
-### 1. Get the code and secrets in place
+### The quick way
+
+On the Linux computer that will run CarolSync, with [Docker](https://docs.docker.com/engine/install/)
+installed:
+
+```bash
+git clone https://github.com/dadcoachengineer/carolsync && cd carolsync
+./install.sh
+```
+
+`install.sh` makes `.env` with random passwords, picks the GPU or CPU build, starts CarolSync and
+prints a link. Open it in a browser and the setup wizard walks you through the rest:
+
+1. **Radio station.** Paste your stream address; CarolSync listens and shows what is playing.
+2. **FPP.** CarolSync looks for FPP on your network, or you type its address.
+3. **Singing props.** Choose your xLights layout file. Each prop with a face shows up drawn from its
+   own lights, matched to its FPP pixel overlay model.
+4. **Voices**, **playlist**, then **Save and start.**
+
+Before you start, in FPP, create one pixel overlay model per singing prop and a playlist that plays
+CarolSync's stream ([docs/fpp-setup.md](docs/fpp-setup.md)). Then line up the mouths with your
+speakers: [docs/calibration.md](docs/calibration.md).
+
+### By hand
+
+The same setup without the wizard, for a custom install or to see every setting.
+
+#### 1. Get the code and secrets in place
 
 ```bash
 git clone https://github.com/dadcoachengineer/carolsync && cd carolsync
@@ -67,7 +93,7 @@ cp .env.example .env            # set two long random passwords
 cp config.example.yaml config/config.yaml
 ```
 
-### 2. Import your faces from xLights
+#### 2. Import your faces from xLights
 
 ```bash
 python tools/import_xlights.py /path/to/xlights_rgbeffects.xml --list
@@ -80,13 +106,13 @@ python tools/preview_faces.py config/face_maps.json preview.png   # every prop, 
 The name after `=` is the FPP pixel overlay model you will create in the next step. The importer
 prints each prop's channel count. Try it first on the bundled `examples/demo_layout.xml`.
 
-### 3. Set up FPP
+#### 3. Set up FPP
 
 Create one pixel overlay model per prop, point the After Hours plugin at
 `http://<carolsync-host>:8010/carolsync.mp3`, and make a playlist named to match `gate.playlists`.
 Step by step: [docs/fpp-setup.md](docs/fpp-setup.md).
 
-### 4. Edit `config/config.yaml`
+#### 4. Edit `config/config.yaml`
 
 Fill in the four sections marked REQUIRED (`upstream.url`,
 `faces.maps`, `fpp.host`, `fpp.overlays` with channels and `voice:`). Then check it:
@@ -100,7 +126,7 @@ It reports every problem with the key and the fix (a wrong `voice:`, an overlay 
 `face_maps.json`, a `channel_count` smaller than the face) and exits non-zero on errors. The
 sidecar runs the same checks at startup and exits with code 2 if any fail.
 
-### 5. Run
+#### 5. Run
 
 ```bash
 docker compose up -d --build     # first build ~5-8 GB: CUDA torch + baked Demucs weights
@@ -121,7 +147,7 @@ Healthy startup:
 `docker compose ps` shows the sidecar as `(healthy)` within a minute; the healthcheck polls
 `/healthz`.
 
-### 6. Calibrate sync
+#### 6. Calibrate sync
 
 Do this once, standing where your audience stands: [docs/calibration.md](docs/calibration.md).
 

@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# CarolSync installer: run it from the folder you cloned, on the computer that will run CarolSync.
+#
+#   ./install.sh
+#
+# It creates .env with random passwords (once), picks the GPU or CPU build, lets CarolSync write its
+# config folder (asks for sudo if needed), starts CarolSync with Docker Compose, and prints the link
+# to the setup wizard. Safe to run again: it keeps an existing .env, override and config.
+set -euo pipefail
+
+cd "$(dirname "$0")"
+say() { printf '%s\n' "$*"; }
+die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
+
+command -v docker >/dev/null 2>&1 || die "Docker isn't installed. Install Docker Engine first: https://docs.docker.com/engine/install/"
+docker compose version >/dev/null 2>&1 || die "Docker Compose isn't available. Install the Docker Compose plugin: https://docs.docker.com/compose/install/"
+
+random_hex() {
+  if command -v openssl >/dev/null 2>&1; then openssl rand -hex 16
+  else head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'; fi
+}
+
+set_env() {    # set_env KEY VALUE: replace KEY=... in .env, or add it
+  local tmp
+  tmp="$(mktemp .env.XXXXXX)"
+  awk -v k="$1" -v v="$2" 'BEGIN { done = 0 }
+    $0 ~ "^#?" k "=" { if (!done) { print k "=" v; done = 1 }; next }
+    { print } END { if (!done) print k "=" v }' .env > "$tmp"
+  chmod 600 "$tmp"
+  mv "$tmp" .env
+}
+
+env_value() { sed -n "s/^$1=//p" .env | tail -n 1; }
+
+# 1. passwords
+if [ ! -f .env ]; then
+  cp .env.example .env
+  chmod 600 .env
+  say "Created .env"
+fi
+for key in ICECAST_SOURCE_PASSWORD ICECAST_ADMIN_PASSWORD; do
+  case "$(env_value "$key")" in
+    ""|change-me|change-me-too) set_env "$key" "$(random_hex)"; say "Set a random $key in .env" ;;
+  esac
+done
+
+# 2. GPU or CPU
+gpu=no
+if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1 \
+    && docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q nvidia; then
+  gpu=yes
+fi
+if [ "$gpu" = yes ]; then
+  say "Found an NVIDIA GPU: CarolSync will use it."
+elif [ -f compose.override.yaml ]; then
+  say "No NVIDIA GPU found; keeping your compose.override.yaml."
+else
+  say "No NVIDIA GPU found: using the CPU build (smaller download; see docs/cpu-only.md)."
+  cat > compose.override.yaml <<'EOF'
+# Written by install.sh: no NVIDIA GPU on this computer, so no GPU reservation. Delete this file
+# (and TORCH_INDEX in .env) if you add a GPU later, then: docker compose up -d --build
+services:
+  sidecar:
+    deploy: !reset {}
+EOF
+  [ -n "$(env_value TORCH_INDEX)" ] || set_env TORCH_INDEX "https://download.pytorch.org/whl/cpu"
+fi
+
+# 3. the config folder: CarolSync runs as uid 10001 and the wizard saves there
+mkdir -p config
+if [ ! -f config/config.yaml ] && [ "$(stat -c %u config 2>/dev/null || stat -f %u config)" != 10001 ]; then
+  say "Letting CarolSync save its settings in ./config (owner uid 10001)."
+  if [ "$(id -u)" = 0 ]; then chown 10001 config
+  else sudo chown 10001 config || die "couldn't change the owner of ./config; run: sudo chown 10001 config"; fi
+fi
+
+# 4. start
+say "Building and starting CarolSync. The first build downloads a few GB and can take 10 minutes or more."
+docker compose up -d --build
+
+# 5. the setup link
+if [ -f config/config.yaml ]; then
+  say ""
+  say "CarolSync is set up and running. Open the dashboard at http://<this computer>:8020/"
+  say "Logs: docker compose logs -f sidecar"
+  exit 0
+fi
+say ""
+say "Waiting for the setup wizard..."
+for _ in $(seq 1 60); do
+  lines="$(docker compose logs --no-log-prefix sidecar 2>/dev/null | grep '\[setup\]' || true)"
+  if printf '%s' "$lines" | grep -q 'setup code'; then
+    say ""
+    say "Open this link in a browser on your network to finish setting up CarolSync:"
+    printf '%s\n' "$lines" | grep -o 'http://[^ "]*' | sed 's/^/  /'
+    say ""
+    printf '%s\n' "$lines" | grep 'setup code' | tail -n 1 | sed 's/.*\[setup\] /  /'
+    say ""
+    say "When you save, the wizard gives you a new access code for the CarolSync web page."
+    exit 0
+  fi
+  sleep 2
+done
+die "the setup wizard didn't start. See what happened: docker compose logs sidecar"

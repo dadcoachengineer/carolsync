@@ -294,7 +294,7 @@ def test_read_only_folder(setup):
     os.chmod(path.parent, 0o555)
     try:
         r = ed.read()
-        assert r["writable"] is False and "read-only" in r["readonly_reason"]
+        assert r["writable"] is False and "can't write its config folder" in r["readonly_reason"]
         with pytest.raises(EditorError) as e:
             ed.save(edit(r["text"], "face_offset_ms: 2000", "face_offset_ms: 2150"), r["hash"])
         assert e.value.status == 403

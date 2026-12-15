@@ -311,7 +311,7 @@ def start_server(cfg, tel, sync=None, editor=None):
     except ImportError as e:                          # fastapi/uvicorn missing from a custom image
         log(f"[http] status server unavailable ({e}); the faces keep running without it", level="error")
         return None
-    host, token = s.get("host", "127.0.0.1"), auth.token_from_env(os.environ)
+    host, token = s.get("host", "127.0.0.1"), auth.load_token(os.environ, cfgmod.config_path())
     ok, reason = auth.bind_policy(host, token)
     if not ok:
         log(f"[http] {reason}. The faces keep running without the status server.", level="error")
@@ -320,14 +320,46 @@ def start_server(cfg, tel, sync=None, editor=None):
                           editor=editor, tail=logs.tail, layout=tel.faces_layout), host,
                  s.get("port", 8020), log=log)
     if srv.start():
-        log(f"[http] access: {'token required (CAROLSYNC_TOKEN)' if token else 'localhost only, no token'}")
+        log(f"[http] access: {'token required (CAROLSYNC_TOKEN or config/token)' if token else 'localhost only, no token'}")
         return srv
     return None
+
+
+def run_setup(path):
+    """first run, no config.yaml: serve the setup wizard (setup_wizard.py) until it saves one, then
+    start again as a normal run. Returns only if the wizard could not be served."""
+    import auth
+    import setup_wizard
+    from server import Server, make_setup_app
+    code = auth.token_from_env(os.environ) or auth.new_setup_code()
+    host = os.environ.get("CAROLSYNC_SETUP_HOST", "0.0.0.0")
+    ok, reason = auth.bind_policy(host, code)
+    if not ok:
+        log(f"[setup] {reason}; can't start the setup wizard", level="error")
+        return
+    port = int(os.environ.get("CAROLSYNC_SETUP_PORT", "8020"))
+    wizard = setup_wizard.Wizard(path, code)
+    srv = Server(make_setup_app(wizard, code), host, port, log=log)
+    if not srv.start():
+        return
+    log(f"[setup] no {path} yet: open the setup wizard in a browser on this network", level="warning")
+    shown = "your CAROLSYNC_TOKEN" if auth.token_from_env(os.environ) else code
+    for ip in (setup_wizard.local_ips() if host in ("0.0.0.0", "::") else [host]):
+        log(f"[setup]   http://{ip}:{srv.port}/login" + ("" if shown != code else f"#code={code}"))
+    log(f"[setup] setup code: {shown}")
+    wizard.done.wait()
+    log("[setup] saved; starting CarolSync with the new config")
+    time.sleep(1.0)                                   # the browser gets its answer first
+    srv.stop()
+    os.execv(sys.executable, [sys.executable, *sys.argv])
 
 
 def main():
     logs.setup()
     log(f"[run] CarolSync {__version__}")
+    if not os.path.exists(cfgmod.config_path()):
+        run_setup(cfgmod.config_path())
+        sys.exit(2)
     cfg_sig = signature(cfgmod.config_path())
     cfg = load_cfg()
     logs.redact(cfg["republish"].get("source_pass"))       # the web UI's log tail masks it
