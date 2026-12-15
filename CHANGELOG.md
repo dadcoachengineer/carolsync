@@ -64,6 +64,11 @@ config hit one of the fixes below (a reversed node range; `male`/`female` voice 
 
 ### Fixed
 
+- The Icecast container failed on every start after its first: a host reboot, a Docker restart or
+  `docker compose stop` then `start` left no listener stream until the container was recreated. Its
+  entrypoint rewrote its config in `/tmp`, which the kernel's `fs.protected_regular` (on by default
+  in Ubuntu) refuses to root for a file another user owns. The config now lives in `/etc/icecast2`,
+  readable by Icecast only (#44).
 - The sidecar image builds on 64-bit ARM hosts (Raspberry Pi 5, Apple Silicon): Demucs's `sphn`
   dependency has no Linux ARM wheels, so those builds now install a compiler and the Opus headers
   for it, and remove them again. x86-64 images are unchanged (#37).
