@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- `check.py` (and startup, hot reload and the config editor) warns about configs that pass but run
+  differently from what was probably meant (#22):
+  - `gate.playlists` not set: the faces run only while a playlist named `CarolSync` plays.
+  - No `voice:` tags, or tags on one side only: the low/high split is off and every prop sings
+    every part. Tagging every prop `voice: any` says that is intended.
+  - Face map keys CarolSync does not use (for example a `"bow"` range outside `"accents"`).
+  - An unknown `faces.colors.*_rgb` key now points to `faces.colors.accents`.
+
 ### Fixed
 
 - Config editor (#23):
@@ -22,6 +32,8 @@
   - `/api/` writes need a Content-Type of exactly `application/json` (parameters such as
     `charset` allowed); a type that only contained that text was accepted.
   - `PUT /api/sync` with a huge integer answered 500; it now gets the 400 range error.
+- `director.voices.male` / `female` (the legacy names for `low` / `high`) were ignored when no
+  overlay had a `voice:` tag, so every prop sang every part (#22).
 
 ## 0.3.0 (2026-12-14): web UI
 
