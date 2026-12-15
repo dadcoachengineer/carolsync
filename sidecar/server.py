@@ -56,6 +56,8 @@ def metrics(snap):
     audio, faces = snap.get("audio") or {}, snap.get("faces") or {}
     analysis, fpp, gate = snap.get("analysis") or {}, snap.get("fpp") or {}, snap.get("gate") or {}
     mode = snap.get("mode")
+    metric("carolsync_build_info", "gauge", "Always 1; the version label is the running CarolSync version.",
+           [({"version": snap.get("version")}, 1)])
     metric("carolsync_uptime_seconds", "gauge", "Seconds since the sidecar started.", [({}, snap.get("uptime_s"))])
     metric("carolsync_analysis_mode", "gauge", "1 for the analysis mode in use (demucs, midside or energy).",
            [({"mode": m}, 1 if m == mode else 0) for m in ("demucs", "midside", "energy")])

@@ -19,8 +19,9 @@ land on the words.
 - **Song titles.** The upstream stream's now-playing title is republished on the local mount, in
   step with the delayed audio.
 
-> Status: 0.1.0. Runs nightly on one three-tree display. A web UI for configuration and
-> monitoring is the next milestone ([roadmap](#roadmap)).
+> Status: 0.2.0. The core pipeline runs nightly on one three-tree display. 0.2.0 adds config
+> validation, health and metrics endpoints, structured logs and hot reload
+> ([changelog](CHANGELOG.md)). A web UI is the next milestone ([roadmap](#roadmap)).
 
 ## How it works
 
@@ -85,7 +86,7 @@ Step by step: [docs/fpp-setup.md](docs/fpp-setup.md).
 
 ```bash
 pip install pyyaml pydantic                     # once, if you run the check outside Docker
-python sidecar/check.py config/config.yaml      # or: docker compose run --rm sidecar python check.py
+python sidecar/check.py config/config.yaml      # or: docker compose run --rm --no-deps sidecar python check.py
 ```
 
 It reports every problem with the key and the fix (a wrong `voice:`, an overlay with no face in
@@ -102,17 +103,23 @@ docker compose logs -f sidecar
 Healthy startup:
 
 ```
+[run] CarolSync 0.2.0
 [engine] demucs on cuda, align 1.0s, latency 2.0s
 [run] mode=demucs budget=4.5s separator latency=2.0s + compute
 [run] streaming
+[http] listening on http://127.0.0.1:8020 (/healthz /status /metrics)
 [stats] mode=demucs hit=100.0% backlog=0.0s compute=0.21s/block updates=2875/min skipped=49 write_ms p50/p95=5/7 gate=open relocks=0
 ```
 
+`docker compose ps` shows the sidecar as `(healthy)` within a minute; the healthcheck polls
+`/healthz`.
+
 **6. Calibrate sync** once, standing where your audience stands: [docs/calibration.md](docs/calibration.md).
 
-CPU-only host: in `compose.yaml` remove the `deploy:` block and build with
-`TORCH_INDEX=https://download.pytorch.org/whl/cpu docker compose build`, then set
-`analysis.mode: midside`.
+No GPU: see [docs/cpu-only.md](docs/cpu-only.md) (remove the GPU reservation, build with CPU
+PyTorch, `analysis.mode: midside`).
+
+Upgrading from 0.1.0: [docs/upgrading.md](docs/upgrading.md).
 
 ## Reading the stats line
 
@@ -204,8 +211,6 @@ edit before using it:
 
 ## Roadmap
 
-- **0.2 hardening:** config schema validation with clear errors, hot reload of sync and director
-  settings, `/healthz` and Prometheus metrics, structured logs.
 - **0.3 web UI:** live status, face preview, config editor, a sync slider for calibration, logs.
 - **Later:** an FPP plugin page; lyric-aligned mouths from synced lyrics where available.
 
@@ -219,7 +224,9 @@ python -m pytest -q tests
 Tests cover the viseme classifier on synthetic sung vowels, frame alignment with a lagged
 separator, fallback and catch-up, media-clock scheduling under bursty arrival, the director,
 the FPP client against a mock of the FPP 10.5 overlay API, the playlist gate, ICY title
-handling (against a real Icecast when `icecast2` and `ffmpeg` are installed), and the importer.
+handling (against a real Icecast when `icecast2` and `ffmpeg` are installed), the importer,
+the config schema (including that its defaults match the code's), logging, telemetry, the
+status endpoints, hot reload, and clean shutdown of the real sidecar process.
 
 ## License
 

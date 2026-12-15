@@ -18,6 +18,7 @@ import threading
 import time
 
 from icy import decode_title
+from version import __version__
 
 SINGERS = {"male": "low", "female": "high", "all": "all"}     # director internals -> config voice names
 COUNTERS = ("hit", "miss", "skip", "frames_in", "frames_out", "push_respawns", "titles")
@@ -89,6 +90,7 @@ class Telemetry:
         a, f, c = self.analyzer, self.faces, self.clock
         tot = max(1, window["hit"] + window["miss"])
         snap = {
+            "version": __version__,
             "uptime_s": _r(self._clock() - self.started, 1),
             "mode": getattr(a, "mode", None),
             "audio": {"frames_in": totals["frames_in"], "frames_out": totals["frames_out"],
