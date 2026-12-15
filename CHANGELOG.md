@@ -33,6 +33,9 @@
 
 ### Changed
 
+- Web UI wording: plain names with a `?` tooltip on every number ("On time" for hit rate,
+  "Stream restarts" for relocks, "Faces on: <playlist> is playing" for the gate), and tooltips on
+  the Sync and Props cards. Tooltips stay on screen and open on keyboard focus too.
 - `compose.yaml` mounts `./config` read-write. Saving still needs uid 10001 to own the folder, which
   `install.sh` arranges, so an existing install stays check-only until you change its owner. Mount
   it `:ro` to keep the editor check-only for good.

@@ -6,6 +6,7 @@
   <title>CarolSync</title>
   <link rel="icon" href="/ui/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/ui/app.css">
+  <script src="/ui/tips.js" defer></script>
   <script src="/ui/facegrid.js" defer></script>
   <script src="/ui/app.js" defer></script>
 </head>
@@ -31,7 +32,8 @@
     </section>
 
     <section id="sync-card" class="card" hidden>
-      <h2>Sync</h2>
+      <h2>Sync <span class="tip" tabindex="0" role="note" aria-label="Help: sync"
+        data-tip="How far ahead CarolSync sends the faces to FPP, so the mouths move with the sound from your speakers. Set it once, standing where your audience stands (docs/calibration.md).">?</span></h2>
       <p class="big"><output id="sync-ms" for="sync-range">-</output> ms <span id="sync-src" class="muted small"></span></p>
       <input id="sync-range" type="range" min="0" max="10000" step="10" aria-label="Face offset in milliseconds">
       <div class="nudge" role="group" aria-label="Nudge face offset">
@@ -49,16 +51,17 @@
     </section>
 
     <section class="card wide">
-      <h2>Pipeline</h2>
+      <h2>How it's running</h2>
       <dl id="stats" class="stats"></dl>
     </section>
 
     <section class="card wide">
-      <h2>Props</h2>
+      <h2>Props <span class="tip" tabindex="0" role="note" aria-label="Help: props"
+        data-tip="Each singing prop as it looks in your show, light by light, in the colors sent to FPP. Dimmed while the faces are off.">?</span></h2>
       <div id="faces" class="faces" aria-label="Face preview"></div>
       <div class="scroll">
         <table>
-          <thead><tr><th>Prop</th><th>Shape</th><th>Open</th><th>Eyes</th><th>Lit</th></tr></thead>
+          <thead><tr><th>Prop</th><th>Mouth</th><th>Open</th><th>Eyes</th><th>Live</th></tr></thead>
           <tbody id="props"><tr><td colspan="5" class="muted">No props yet</td></tr></tbody>
         </table>
       </div>

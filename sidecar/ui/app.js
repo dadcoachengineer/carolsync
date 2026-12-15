@@ -28,11 +28,24 @@ function age(s) {
   return s === null || s === undefined ? "never" : `${num(s, 1)} s ago`;
 }
 
+// A "?" with a plain-words explanation, shown on hover or keyboard focus.
+function tip(text) {
+  const t = el("span", "?", "tip");
+  t.tabIndex = 0;
+  t.setAttribute("role", "note");
+  t.setAttribute("aria-label", text);
+  t.dataset.tip = text;
+  return t;
+}
+
+const MODE_LABEL = { demucs: "Demucs (graphics card)", midside: "Mid/side (processor)", energy: "Loudness only" };
+const modeLabel = (m) => MODE_LABEL[m] || m || "-";
+
 const CHECK_TEXT = {
-  audio: (c) => `Audio: last read ${age(c.last_in_age_s)}, last sent ${age(c.last_out_age_s)}`,
-  analyzer: (c) => `Analyzer: ${c.ok ? "running" : "stopped"}${c.mode ? ` (${c.mode})` : ""}`,
-  fpp: (c) => c.gate_open === false ? "FPP: gate closed, faces idle"
-    : `FPP: last write ${age(c.last_write_age_s)}`,
+  audio: (c) => `Radio: last heard ${age(c.last_in_age_s)}, last passed on ${age(c.last_out_age_s)}`,
+  analyzer: (c) => `Voice finder: ${c.ok ? "running" : "stopped"}${c.mode ? ` (${modeLabel(c.mode)})` : ""}`,
+  fpp: (c) => c.gate_open === false ? "FPP: faces off until your CarolSync playlist plays"
+    : `FPP: last face update ${age(c.last_write_age_s)}`,
 };
 
 function renderHealth(h) {
@@ -48,31 +61,36 @@ function renderTitle(s) {
   const np = s.now_playing || {};
   $("title").textContent = np.title || "Nothing yet";
   $("title-since").textContent = np.since ? `since ${new Date(np.since * 1000).toLocaleTimeString()}` : "";
-  const g = s.gate;
-  $("gate").textContent = !g ? "" : !g.enabled ? "Gate off: faces always on"
-    : `Gate ${g.open ? "open" : "closed"} (playlists: ${(g.playlists || []).join(", ") || "none"})`;
+  const g = s.gate, lists = ((g && g.playlists) || []).join(" or ") || "none";
+  $("gate").textContent = !g ? "" : !g.enabled ? "Faces always on (no playlist check)"
+    : g.open ? `Faces on: ${lists} is playing` : `Faces off until ${lists} plays in FPP`;
 }
 
 function renderStats(s) {
   const w = (s.faces || {}).window || {}, f = s.faces || {}, a = s.analysis || {}, p = s.fpp || {};
   const rows = [
-    ["Mode", s.mode || "-"],
-    ["Hit rate (this minute)", num(w.hit_pct, 1, "%")],
-    ["Face updates", num(f.updates)],
-    ["Skipped", num(f.skipped)],
-    ["Backlog", num(a.backlog_s, 2, " s")],
-    ["Compute / block", num(a.compute_s, 2, " s")],
-    ["FPP write p50 / p95", p.write_ms_p50 === undefined ? "-" : `${num(p.write_ms_p50)} / ${num(p.write_ms_p95)} ms`],
-    ["FPP errors", num(p.errors)],
-    ["Relocks", num(s.relocks)],
-    ["Title changes", num((s.now_playing || {}).changes)],
-    ["Uptime", duration(s.uptime_s)],
+    ["Voice finder", modeLabel(s.mode), "How CarolSync picks the singing out of the music. Demucs needs a graphics card and works on any song; mid/side runs on any processor and works best when the vocals are centered."],
+    ["On time (this minute)", num(w.hit_pct, 1, "%"), "Face updates that had the singing worked out in time. Near 100% is normal; lower means the computer is falling behind."],
+    ["Face updates", num(f.updates), "Faces drawn since start, 50 a second while music plays."],
+    ["Skipped", num(f.skipped), "Face updates dropped because the computer was busy. A few now and then is fine."],
+    ["Waiting to analyse", num(a.backlog_s, 2, " s"), "Music received but not yet worked out. Should stay near 0."],
+    ["Work per second", num(a.compute_s, 2, " s"), "How long working out one second of music takes. Must stay well under 1 s."],
+    ["FPP response", p.write_ms_p50 === undefined ? "-" : `${num(p.write_ms_p50)} / ${num(p.write_ms_p95)} ms`, "How long FPP takes to accept a face update: the usual time, and the slowest 1 in 20."],
+    ["FPP errors", num(p.errors), "Face updates FPP refused or didn't answer. The log says why."],
+    ["Stream restarts", num(s.relocks), "Times the radio stream stopped and CarolSync picked it up again."],
+    ["Songs", num((s.now_playing || {}).changes), "Song titles seen on the stream since start."],
+    ["Running for", duration(s.uptime_s), null],
   ];
-  $("stats").replaceChildren(...rows.map(([k, v]) => {
-    const d = el("div");
-    d.append(el("dt", k), el("dd", v));
-    return d;
-  }));
+  const box = $("stats");
+  if (box.children.length !== rows.length) {         // built once; later events update the values in place,
+    box.replaceChildren(...rows.map(([k, , help]) => { // so an open tooltip is not pulled out from under you
+      const d = el("div"), dt = el("dt", k);
+      if (help) dt.append(" ", tip(help));
+      d.append(dt, el("dd"));
+      return d;
+    }));
+  }
+  rows.forEach(([, v], i) => { box.children[i].lastChild.textContent = v; });
 }
 
 // ---- face preview: each prop's real pixels, drawn where its nodes sit in the xLights model ----

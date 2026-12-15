@@ -52,7 +52,7 @@ Up to 8 browsers can have the page open at once.
 | Now playing | The decoded title, when it started, and the gate (open or closed, and which playlists open it) |
 | Health | The three `/healthz` checks: audio in and out, analyzer, FPP writes |
 | Sync | The running `face_offset_ms`, with a slider and nudge buttons (below) |
-| Pipeline | Mode, hit rate this minute, face updates, skipped, backlog, compute per block, FPP write times and errors, relocks, uptime |
+| How it's running | Voice finder (analysis mode), on time this minute (hit rate), face updates, skipped, waiting to analyse (backlog), work per second of audio (compute per block), FPP response (write p50 / p95) and errors, stream restarts (relocks), songs, running for. Each has a `?` that explains it |
 | Props | Each prop as it looks in your show, and a table of its shape, openness, eyes and lit state |
 | Logs | The last 500 log lines, live, with level, tag and text filters (below) |
 | Config editor | `config.yaml` as text, with Check and Save (below) |
