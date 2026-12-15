@@ -49,6 +49,32 @@ def test_reader_strips_metadata_reports_titles_and_reconnects():
     assert r.connects >= 2                                 # reconnected after upstream closed
 
 
+class BrokenSink:
+    """the decoder's stdin after ffmpeg died; with stop_first, shutdown asked the reader to stop just before."""
+
+    def __init__(self, stop_first):
+        self.stop_first, self.reader = stop_first, None
+
+    def write(self, b):
+        if self.stop_first:
+            self.reader.stop.set()
+        raise BrokenPipeError
+
+
+def test_decoder_pipe_closing_is_logged_only_when_unexpected():
+    s = ThreadingHTTPServer(("127.0.0.1", 0), Up); threading.Thread(target=s.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{s.server_address[1]}/radio.mp3"
+    try:
+        for stopping, want in ((False, ["[icy] decoder pipe closed; reader exiting"]), (True, [])):
+            logs, sink = [], BrokenSink(stopping)
+            r = IcyReader(url, sink, lambda t: None, reconnect_s=0.1, log=logs.append)
+            sink.reader = r
+            r.start(); r.join(3)
+            assert not r.is_alive() and [m for m in logs if "pipe" in m] == want
+    finally:
+        s.shutdown()
+
+
 def test_parse_title_variants():
     assert parse_title(b"StreamTitle='A - B';StreamUrl='';\0\0") == "A - B"
     assert parse_title("StreamTitle='Beyoncé - Ave';".encode("latin-1")) == "Beyoncé - Ave"
