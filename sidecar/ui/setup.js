@@ -432,7 +432,7 @@ function nextSteps() {                             // what FPP needs, which the 
   const stream = `http://${window.location.hostname}:${streamPort}/carolsync.mp3`;
   box.append(el("strong", "Then, in FPP:"));
   const ol = el("ol");
-  const li1 = el("li", "In the After Hours plugin, set the stream to ");
+  const li1 = el("li", "Install the After Hours Music plugin from the Plugin Manager if it isn't there, and set its stream to ");
   li1.append(el("code", stream), ".");
   const li2 = el("li", `Make sure the playlist ${draft.playlist} starts After Hours: the faces move only while it plays.`);
   const li3 = el("li", "Play it, watch a prop, and line the mouths up with the sound on the dashboard's Sync card (docs/calibration.md).");
