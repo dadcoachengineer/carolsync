@@ -75,76 +75,84 @@ function renderStats(s) {
   }));
 }
 
-// ---- face preview: a neutral face per prop, the same inputs the rig in faces.py gets ----
-// The real prop's mouth is a fixed set of pixels per shape; openness changes its brightness, not its
-// size, with a floor for the closed shapes so a mouth still shows. The preview does the same.
+// ---- face preview: each prop's real pixels, drawn where its nodes sit in the xLights model ----
+// The layout comes once from /api/faces/layout (the face map's node grid). Each faces event carries
+// px: the exact RGB bytes the sidecar writes to FPP for that prop. While the gate is closed FPP shows
+// nothing; the preview then shows what the prop would show, dimmed.
 
-const SVG = "http://www.w3.org/2000/svg";
-const ellipse = (rx, ry) => `M${50 - rx} 68 a${rx} ${ry} 0 1 0 ${2 * rx} 0 a${rx} ${ry} 0 1 0 ${-2 * rx} 0 z`;
-const MOUTHS = {                                   // the Papagayo set, as in faces.SHAPES
-  AI: ellipse(18, 12),
-  E: ellipse(20, 6),
-  etc: ellipse(13, 7),
-  FV: "M33 65 h34 v6 h-34 z",
-  L: "M35 62 h30 v9 a7 7 0 0 1 -7 7 h-16 a7 7 0 0 1 -7 -7 z",
-  MBP: "M33 67 h34 v3 h-34 z",
-  O: ellipse(11, 11),
-  U: ellipse(6, 6),
-  WQ: ellipse(7, 10),
-  rest: "M35 65 q15 9 30 0 q-15 5 -30 0 z",
-};
-const CLOSED = ["rest", "MBP"];
+const TILE_PX = 150;                                 // longest side of a preview, CSS pixels
+const UNLIT = "#262c33";
 const faceTiles = new Map();
+const faceLayout = { map: null, asked: false };
 
-function svgEl(tag, attrs) {
-  const e = document.createElementNS(SVG, tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-  return e;
+async function loadLayout() {
+  faceLayout.asked = true;
+  try {
+    const r = await fetch("/api/faces/layout", { headers: { Accept: "application/json" } });
+    if (!r.ok) throw new Error(String(r.status));
+    faceLayout.map = await r.json();
+    faceTiles.clear();                               // rebuild the tiles with their grids
+  } catch (_) {
+    faceLayout.asked = false;                        // try again with the next faces event
+  }
 }
 
 function faceTile(name) {
-  const svg = svgEl("svg", { viewBox: "0 0 100 100", role: "img" });
-  const parts = {
-    outline: svgEl("circle", { cx: 50, cy: 50, r: 45, class: "outline" }),
-    eyes: svgEl("path", { class: "eye" }),
-    mouth: svgEl("path", { class: "mouth" }),
-  };
-  svg.append(parts.outline, parts.eyes, parts.mouth);
+  const canvas = el("canvas");
+  canvas.setAttribute("role", "img");
   const fig = el("figure");
   const label = el("span", "", "muted small");
   const cap = el("figcaption", name);
   cap.append(el("br"), label);
-  fig.append(svg, cap);
-  return { fig, svg, label, ...parts };
-}
-
-function mouthLevel(shape, openness) {
-  const k = 0.25 + 0.75 * Math.max(0, Math.min(1, openness || 0));
-  return CLOSED.includes(shape) ? Math.max(k, 0.6) : k;
-}
-
-function drawFace(tile, name, p) {
-  if (!p) {
-    tile.fig.className = "dark";
-    tile.label.textContent = "waiting for audio";
-    tile.svg.setAttribute("aria-label", `${name}: waiting for audio`);
-    tile.eyes.setAttribute("d", "");
-    tile.mouth.setAttribute("d", MOUTHS.rest);
-    tile.mouth.style.opacity = 0.3;
-    return;
+  fig.append(canvas, cap);
+  const tile = { fig, canvas, label, grid: (faceLayout.map || {})[name] || null };
+  if (tile.grid) {
+    const g = tile.grid, cell = TILE_PX / Math.max(g.w, g.h, 1), dpr = window.devicePixelRatio || 1;
+    tile.cell = cell;
+    tile.w = Math.max(1, Math.round(g.w * cell));
+    tile.h = Math.max(1, Math.round(g.h * cell));
+    tile.r = Math.max(1, Math.min(cell * 0.42, 6));
+    canvas.width = Math.round(tile.w * dpr);
+    canvas.height = Math.round(tile.h * dpr);
+    canvas.style.width = `${tile.w}px`;
+    canvas.style.height = `${tile.h}px`;
+    tile.ctx = canvas.getContext("2d");
+    tile.ctx.scale(dpr, dpr);
+  } else {
+    canvas.hidden = true;
   }
-  const shape = MOUTHS[p.shape] ? p.shape : "rest";
-  tile.fig.className = p.lit ? "" : "dark";
-  tile.outline.style.opacity = Math.max(0, Math.min(1, p.outline_k ?? 1));
-  tile.eyes.setAttribute("d", p.eyes_closed ? "M27 38 h14 M59 38 h14"
-    : "M28 38 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0 M60 38 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0");
-  tile.mouth.setAttribute("d", MOUTHS[shape]);
-  tile.mouth.style.opacity = mouthLevel(shape, p.openness);
-  tile.label.textContent = p.lit ? `${shape} ${Math.round((p.openness || 0) * 100)}%` : `${shape} (dark)`;
-  tile.svg.setAttribute("aria-label", `${name}: ${shape}, ${p.eyes_closed ? "eyes closed" : "eyes open"}`);
+  return tile;
 }
 
-function renderFaces(props) {
+function bytesOf(b64) {
+  const s = atob(b64), out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+function drawFace(tile, name, p, px) {
+  tile.fig.className = p && p.lit ? "" : "dark";
+  const state = !p ? "waiting for audio" : `${p.shape} ${Math.round((p.openness || 0) * 100)}%${p.lit ? "" : ", not live"}`;
+  tile.label.textContent = tile.grid || !faceLayout.map ? state : `${state} (no node layout in face_maps.json)`;
+  tile.canvas.setAttribute("aria-label", `${name}: ${state}${p ? (p.eyes_closed ? ", eyes closed" : ", eyes open") : ""}`);
+  if (!tile.grid || px === undefined) return;      // status events carry no pixels: keep the last frame
+  const ctx = tile.ctx, buf = px ? bytesOf(px) : null;
+  ctx.clearRect(0, 0, tile.w, tile.h);
+  for (const [n, row, col] of tile.grid.pts) {
+    const o = (n - 1) * 3;
+    const rgb = buf && o + 2 < buf.length ? [buf[o], buf[o + 1], buf[o + 2]] : [0, 0, 0];
+    const lit = rgb[0] || rgb[1] || rgb[2];
+    ctx.fillStyle = lit ? `rgb(${rgb.join(",")})` : UNLIT;
+    ctx.shadowColor = ctx.fillStyle;
+    ctx.shadowBlur = lit ? tile.r * 1.5 : 0;
+    ctx.beginPath();
+    ctx.arc((col + 0.5) * tile.cell, (row + 0.5) * tile.cell, tile.r, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+}
+
+function renderFaces(props, px) {
+  if (!faceLayout.asked) loadLayout();
   const entries = Object.entries(props || {});
   const box = $("faces");
   if (entries.map(([n]) => n).join("\n") !== [...faceTiles.keys()].join("\n")) {
@@ -152,11 +160,11 @@ function renderFaces(props) {
     for (const [name] of entries) faceTiles.set(name, faceTile(name));
     box.replaceChildren(...[...faceTiles.values()].map((t) => t.fig));
   }
-  for (const [name, p] of entries) drawFace(faceTiles.get(name), name, p);
+  for (const [name, p] of entries) drawFace(faceTiles.get(name), name, p, px === undefined ? undefined : px[name] ?? null);
 }
 
 function renderProps(s) {
-  renderFaces(s.props);
+  renderFaces(s.props, s.px);
   const props = Object.entries(s.props || {});
   const body = $("props");
   if (!props.length) {
@@ -434,10 +442,11 @@ function connect() {
   es.addEventListener("open", () => {
     $("conn").textContent = "";
     logs.lines = []; $("log").replaceChildren();          // each connection resends the recent lines
+    faceLayout.asked = false; faceLayout.map = null;      // a restart may bring new face maps
   });
   es.addEventListener("log", (e) => logAdd(JSON.parse(e.data).lines));
   es.addEventListener("status", (e) => render(JSON.parse(e.data)));
-  es.addEventListener("faces", (e) => { const f = JSON.parse(e.data); renderProps({ props: f.props, director: f.director }); });
+  es.addEventListener("faces", (e) => { const f = JSON.parse(e.data); renderProps({ props: f.props, director: f.director, px: f.px }); });
   es.addEventListener("error", async () => {
     $("conn").textContent = "reconnecting...";
     $("health").textContent = "No connection";                 // the last status is no longer current

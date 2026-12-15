@@ -11,6 +11,18 @@
     every part. Tagging every prop `voice: any` says that is intended.
   - Face map keys CarolSync does not use (for example a `"bow"` range outside `"accents"`).
   - An unknown `faces.colors.*_rgb` key now points to `faces.colors.accents`.
+- `GET /api/faces` (the preview data once, for clients that poll) and `GET /api/faces/layout`
+  (each prop's node grid). The `faces` event carries `px`: each prop's RGB bytes, base64.
+- Importer: faces from any vendor's singing prop. It now reads Single Nodes faces (by node name,
+  including the model's own node names), faces on Matrix and Tree models (node positions laid out
+  as xLights does, with start corner, zigzag and alternate nodes), 3D Custom models (front view),
+  and the newer CustomWidth/CustomHeight fields. `--list` says why a prop can't be used.
+
+### Changed
+
+- Web UI: the face preview draws each prop's real pixels where its nodes sit in your xLights
+  model, in the exact colors sent to FPP, instead of a generic face. Dimmed while the gate is
+  closed.
 
 ### Fixed
 
@@ -34,10 +46,6 @@
   - `PUT /api/sync` with a huge integer answered 500; it now gets the 400 range error.
 - `director.voices.male` / `female` (the legacy names for `low` / `high`) were ignored when no
   overlay had a `voice:` tag, so every prop sang every part (#22).
-- Importer: faces from any vendor's singing prop. It now reads Single Nodes faces (by node name,
-  including the model's own node names), faces on Matrix and Tree models (node positions laid out
-  as xLights does, with start corner, zigzag and alternate nodes), 3D Custom models (front view),
-  and the newer CustomWidth/CustomHeight fields. `--list` says why a prop can't be used.
 - Importer: a dense Custom model, which xLights saves as the full grid (`CustomModel`) instead of
   `CustomModelCompressed`, failed with "no CustomModelCompressed node data".
 - A reversed node range in a face map (`48-1`, which xLights accepts) lit nothing; it now lights
