@@ -193,6 +193,10 @@ config editor, the log or connections. Keys are kept as hashes in `devices.json`
 expire after 5 minutes; at most 3 wait at once, one per address. Requests, answers and removals are
 logged (`[pair]`), without keys.
 
+Keys live in `config/devices.json`. Setting CarolSync up again (a fresh install, or a new config
+folder) starts with none, so an app connected before shows "Token rejected" until it connects
+again: in the FPP plugin, **Connect to CarolSync** on its setup page, then Allow here.
+
 An app that can't ask, such as Home Assistant's REST sensor, gets a key from **Add key** at the
 bottom of the card: type its name, and the key is shown once. It is the same kind of key as an
 allowed app's. For Home Assistant, MQTT on the Connections card is simpler

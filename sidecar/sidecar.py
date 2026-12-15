@@ -490,7 +490,7 @@ def main():
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
 
-    def request_restart():
+    def request_restart(source="the web UI"):
         """/api/restart: stop as SIGTERM does (overlays cleared), then start again in this process.
         Returns why not, or None: a config.yaml that would not load is refused here, while the
         faces still run, instead of failing at the next start."""
@@ -503,7 +503,7 @@ def main():
             return (f"config.yaml has {len(e.errors)} error(s), so CarolSync wouldn't start again. Fix them "
                     "in the config editor (Check lists them), then restart.")
         RESTART = True
-        log("[run] restart asked for in the web UI")
+        log(f"[run] restart asked for in {source}" if source == "the web UI" else f"[run] restart asked for from {source}")
         threading.Timer(1.0, shutdown).start()        # the browser gets its answer first
         return None
 
@@ -516,7 +516,7 @@ def main():
                             sig=cfg_sig)
     editor = ConfigEditor(cfgmod.config_path(), running=lambda: watcher.running, log=log)
     http = start_server(cfg, tel, control, editor, restart=request_restart)
-    bridge = start_mqtt(cfg, tel, control, restart=request_restart)
+    bridge = start_mqtt(cfg, tel, control, restart=lambda: request_restart(source="Home Assistant"))
     threading.Thread(target=watcher.run, args=(stop,), name="config-watch", daemon=True).start()
     try:
         while RUN:
