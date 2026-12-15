@@ -28,7 +28,10 @@
   checks as `check.py`. Then it starts CarolSync with a new access code, shown once and kept in
   `config/token` (`CAROLSYNC_TOKEN` wins); the setup code in the log stops working.
 - Connect apps by approval: an app (the FPP plugin) asks to connect and shows a 4-digit code; you
-  type that code in the web UI and press Allow. The app gets its own key, limited to status, face
+  type that code in the web UI and press Allow.
+- Home Assistant: **Add key** under Connected apps makes a key for an app that can't ask, and
+  `docs/home-assistant.md` shows the sensors (song, faces on, on time, voice finder) with Home
+  Assistant's built-in RESTful integration. The app gets its own key, limited to status, face
   previews and sync, listed under Connected apps with Remove. Keys are stored hashed in
   `config/devices.json`. `/healthz` names the app, version and host, for finding CarolSync on the network.
 - `install.sh`: creates `.env` with random passwords, picks the GPU or CPU build

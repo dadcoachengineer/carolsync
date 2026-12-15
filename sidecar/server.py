@@ -360,6 +360,16 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
             except PairingError as e:
                 return pair_error(e)
 
+        @app.post("/api/pair/add")
+        async def pair_add(request: Request):
+            data = await pair_body(request)
+            if data is None or not isinstance(data.get("name"), str):
+                return JSONResponse({"error": "send {\"name\": ...}"}, status_code=400)
+            try:
+                return await run_in_threadpool(pairing.add, data["name"])
+            except PairingError as e:
+                return pair_error(e)
+
         @app.post("/api/pair/remove")
         async def pair_remove(request: Request):
             data = await pair_body(request)
