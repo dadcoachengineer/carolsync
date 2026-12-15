@@ -307,7 +307,8 @@ def start_server(cfg, tel):
     if not ok:
         log(f"[http] {reason}. The faces keep running without the status server.", level="error")
         return None
-    srv = Server(make_app(tel.snapshot, s.get("stale_s", 5.0), token), host, s.get("port", 8020), log=log)
+    srv = Server(make_app(tel.snapshot, s.get("stale_s", 5.0), token, faces=tel.faces_view), host,
+                 s.get("port", 8020), log=log)
     if srv.start():
         log(f"[http] access: {'token required (CAROLSYNC_TOKEN)' if token else 'localhost only, no token'}")
         return srv
