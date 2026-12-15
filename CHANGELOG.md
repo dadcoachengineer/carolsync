@@ -69,6 +69,11 @@ config hit one of the fixes below (a reversed node range; `male`/`female` voice 
   entrypoint rewrote its config in `/tmp`, which the kernel's `fs.protected_regular` (on by default
   in Ubuntu) refuses to root for a file another user owns. The config now lives in `/etc/icecast2`,
   readable by Icecast only (#44).
+- Setup wizard (#46): accents such as a bow or a hat stayed dark, because the wizard never asked
+  for their color; the props step now has a color for each, saved to `faces.colors.accents`. After
+  saving, it says which stream address FPP's After Hours plugin should play and that the chosen
+  playlist has to start it. When no prop's name matches an FPP overlay model, it says to tick each
+  prop and pick its model.
 - The sidecar image builds on 64-bit ARM hosts (Raspberry Pi 5, Apple Silicon): Demucs's `sphn`
   dependency has no Linux ARM wheels, so those builds now install a compiler and the Opus headers
   for it, and remove them again. x86-64 images are unchanged (#37).
