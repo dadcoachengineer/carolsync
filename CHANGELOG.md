@@ -23,6 +23,10 @@
   `/metrics` (Prometheus). The config check warns on a non-localhost bind.
 - `/status` names the singing voice part `low`/`high`/`all`, as in the config.
 - uvicorn's warnings and errors appear under `[http]`.
+- Hot reload: config.yaml is checked every 2 s and validated before use. `sync.face_offset_ms`,
+  `director.*`, `faces.colors` and `analysis.visemes` apply live; other changes log "restart
+  required"; an edit with errors is rejected and the running config stays. Calibration no
+  longer needs a restart per step.
 - `icy.decode_title()` decodes XML character escapes in song titles (`&#339;` from Icecast 2.4's
   status-json); titles CarolSync exposes are decoded.
 

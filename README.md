@@ -159,7 +159,15 @@ If the port is taken, the sidecar logs an `[http]` error and keeps driving the f
 
 ## Tuning
 
-All knobs live in `config/config.yaml`; apply with `docker compose restart sidecar`.
+All knobs live in `config/config.yaml`. The sidecar checks the file every 2 s and validates any
+edit before using it:
+
+- `sync.face_offset_ms`, `director.*`, `faces.colors` and `analysis.visemes` apply live
+  (`[config] applied live: ...`). A new director starts fresh (who sings, blink timers); new viseme
+  settings take effect from the next analysis block.
+- Anything else logs `[config] restart required to apply: ...` and keeps the old values until
+  `docker compose restart sidecar`. So does a new `face_maps.json`.
+- An edit with errors logs each one (`[config] reload rejected: ...`) and changes nothing.
 
 | Symptom | Knob |
 |---|---|

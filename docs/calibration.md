@@ -13,7 +13,8 @@ Measure where your audience is (the street, or a car tuned to your FM station), 
 
 1. Play the interstitial with a song that has clear, hard consonants (p, b, m) and a solo lead.
 2. Watch the mouths close on those consonants. Closures are the easiest thing to judge.
-3. Change `face_offset_ms` by 200 ms, `docker compose restart sidecar`, watch again.
+3. Change `face_offset_ms` by 200 ms and save. The sidecar picks it up within about 2 s
+   (`[config] applied live: sync.face_offset_ms ...` in the log); no restart. Watch again.
 4. Once the direction is clear, close in with 100 ms then 50 ms steps.
 
 People tolerate mouths a little early better than late, so if you are between two values,

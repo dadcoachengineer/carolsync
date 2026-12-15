@@ -13,6 +13,7 @@
 | Output | `fpp.py` FPPClient | One keep-alive HTTP connection per overlay, all overlays written in parallel with `PUT /api/overlays/model/<name>/data` |
 | Safety | `sidecar.py` Gate | Polls FPP once a second; open only while an allowed playlist plays; fails closed |
 | Status | `server.py` | FastAPI on uvicorn in a daemon thread: `/healthz`, `/status`, `/metrics`, read-only; a bind failure is logged, never fatal |
+| Reload | `reload.py` ConfigWatcher | Polls config.yaml's mtime every 2 s; validates the whole file (schema and face maps); live keys (`sync.face_offset_ms`, `director`, `faces.colors`, `analysis.visemes`) are swapped in, anything else waits for a restart; a bad edit changes nothing |
 | Telemetry | `telemetry.py` | Thread-safe counters (lifetime totals plus the per-minute `[stats]` window), last audio/FPP activity times, the decoded now-playing title and each prop's current plan; `snapshot()` is the status view |
 
 ## Decisions worth knowing
