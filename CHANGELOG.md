@@ -11,6 +11,12 @@
   logs one error naming the likely causes (another source on the mount, or Icecast's source limit)
   and retries every 10 s
   ([#79](https://github.com/dadcoachengineer/carolsync/issues/79)).
+- The decoder took about 8 s after every start or restart to produce audio, then delivered it in
+  one burst, so the analyzer logged `midside behind by 5-7s; dropped ... stale block(s)`. It probed
+  the piped stream's format for that long. It now decides from the first 8 KB and decodes after
+  about a second. MP3, AAC and Ogg streams are still detected, also when joined mid-frame. ffmpeg's
+  "detected only with low score" note about the short probe is logged as info
+  ([#81](https://github.com/dadcoachengineer/carolsync/issues/81)).
 
 ### Changed
 

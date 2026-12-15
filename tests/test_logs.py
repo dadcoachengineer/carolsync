@@ -209,3 +209,19 @@ def test_spawn_on_line_can_hold_lines_back():
     time.sleep(0.1)
     assert seen == ["boom", "bang"]
     assert [r["msg"] for r in lines(buf)] == ["bang"]
+
+
+LOWSCORE = [sys.executable, "-c",
+            "import sys; sys.stderr.write('[in#0 @ 0x1] Format mp3 detected only with low score of 25, "
+            "misdetection possible!\\n')"]
+
+
+def test_ffmpeg_short_probe_note_is_info():
+    """issue #81: the decoder's 8 KB format probe says this on most starts; the format is still right."""
+    buf = io.StringIO()
+    logs.setup(env={"LOG_FORMAT": "json"}, stream=buf)
+    assert logs.spawn(LOWSCORE, tag="ffmpeg", stdout=subprocess.DEVNULL).wait() == 0
+    deadline = time.monotonic() + 3
+    while not buf.getvalue() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert [r["level"] for r in lines(buf)] == ["info"]

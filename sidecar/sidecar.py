@@ -70,10 +70,13 @@ def load_cfg():
 
 def ffmpeg_pull(cfg):
     """decoder. With upstream.metadata (default) IcyReader owns the HTTP connection and feeds
-    clean MP3 on stdin; otherwise ffmpeg pulls the URL itself (no titles)."""
+    clean MP3 on stdin; otherwise ffmpeg pulls the URL itself (no titles).
+    On a pipe ffmpeg has no Content-Type, and its default probe reads ~8 s of a 128 kbps stream
+    before decoding anything (issue #81). 8 KB is enough to tell MP3, AAC and Ogg apart and read their
+    parameters, even starting mid-frame as Icecast listeners do."""
     u = cfg["upstream"]
     if u.get("metadata", True):
-        src = ["-i", "pipe:0"]
+        src = ["-formatprobesize", "8192", "-probesize", "8192", "-i", "pipe:0"]
     else:
         src = ["-reconnect", "1", "-reconnect_streamed", "1",
                "-reconnect_delay_max", str(u.get("reconnect_sec", 3)), "-i", u["url"]]
