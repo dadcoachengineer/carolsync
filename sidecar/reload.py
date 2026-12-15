@@ -18,6 +18,14 @@ import time
 import config as cfgmod
 
 LIVE = ("sync.face_offset_ms", "director", "faces.colors", "analysis.visemes")
+UNKNOWN = ": unknown key, ignored"                  # config._unknown_keys; ignored keys need no apply
+
+
+def known_changes(paths, warnings):
+    """paths minus the unknown keys named in the config warnings: those are ignored, so a change to
+    one needs neither a live apply nor a restart."""
+    ignored = [w.split(UNKNOWN, 1)[0] for w in warnings if UNKNOWN in w]
+    return [p for p in paths if not any(p == u or p.startswith((u + ".", u + "[")) for u in ignored)]
 
 
 def changed_paths(old, new, prefix=""):
@@ -125,7 +133,7 @@ class ConfigWatcher:
         for w in loaded.warnings:
             self.log(f"[config] warning: {w}", level="warning")
         new = loaded.cfg
-        changed = changed_paths(self.running, new)
+        changed = known_changes(changed_paths(self.running, new), loaded.warnings)
         live = [p for p in changed if is_live(p)]
         restart = [p for p in changed if not is_live(p)]
         if restart:

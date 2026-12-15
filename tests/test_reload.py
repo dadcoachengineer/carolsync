@@ -210,3 +210,15 @@ def test_apply_config_applies_and_tells_the_sync_control():
     sidecar.apply_config({"sync": {"face_offset_ms": 2100}}, ["sync.face_offset_ms"], None, None, sync, 2.0, control)
     assert sync["face_offset"] == 2.1 and control.state()["config_face_offset_ms"] == 2100
     assert control.state()["source"] == "config"
+
+
+def test_unknown_key_is_warned_not_reported_as_restart_required(tmp_path):
+    r = Rig(tmp_path)
+    r.edit(fpp={"hots": "fpp2.example"})                      # typo for host
+    assert r.applied == []
+    assert [l for l, _ in r.logs] == ["warning", "info"]
+    assert "fpp.hots: unknown key, ignored" in r.logs[0][1] and "did you mean 'host'" in r.logs[0][1]
+    assert r.logs[1] == ("info", "[config] reloaded: no changes")
+    r.edit(sync={"face_offset_ms": 2100})                     # a later live edit is not held up by it
+    assert r.applied[-1][1] == ["sync.face_offset_ms"]
+    assert not any("restart required" in m for _, m in r.logs)

@@ -21,10 +21,9 @@ import threading
 import yaml
 
 import config as cfgmod
-from reload import changed_paths, is_live
+from reload import changed_paths, is_live, known_changes
 
 MAX_BYTES = 256 * 1024
-UNKNOWN = ": unknown key, ignored"                  # config._unknown_keys: ignored keys need no apply
 SECRET_MASK = '"********"'
 _SECRET_LINE = re.compile(r"^(?P<lead>[ \t]*source_pass[ \t]*:[ \t]*)(?P<value>[^#\s][^\n]*?)[ \t]*$", re.M)
 MASK_NOTE = "  # hidden by the web UI; leave this line as is to keep the current value"
@@ -135,9 +134,7 @@ class ConfigEditor:
             new = cfgmod.to_dict(model)
             base = self._base(disk)
             if base is not None:
-                ignored = [w.split(UNKNOWN, 1)[0] for w in warnings if UNKNOWN in w]
-                changed = [p for p in changed_paths(base, new)
-                           if not any(p == u or p.startswith((u + ".", u + "[")) for u in ignored)]
+                changed = known_changes(changed_paths(base, new), warnings)
                 live = [p for p in changed if is_live(p)]
                 restart = [p for p in changed if not is_live(p)]
         return {"ok": not errors, "errors": self._scrub(errors, secrets), "warnings": self._scrub(warnings, secrets),
