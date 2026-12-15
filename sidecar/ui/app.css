@@ -116,9 +116,6 @@ body.login .err { color: var(--bad); min-height: 1.2rem; margin: 0 0 .5rem; }
 .field { display: flex; align-items: center; gap: .4rem; font-weight: 600; margin-top: .6rem; }
 .tip { position: relative; display: inline-grid; place-items: center; width: 1.15rem; height: 1.15rem; border-radius: 50%;
   border: 1px solid var(--muted); color: var(--muted); font-size: .72rem; font-weight: 700; cursor: help; }
-.tip:hover::after, .tip:focus::after { content: attr(data-tip); position: absolute; left: 1.6rem; top: -.3rem; z-index: 2; width: 19rem;
-  padding: .55rem .7rem; border-radius: 6px; background: #0b0f13; border: 1px solid var(--line); color: var(--text);
-  font-weight: 400; font-size: .82rem; line-height: 1.4; }
 .nav { justify-content: flex-end; margin-top: 1.2rem; padding-top: .9rem; border-top: 1px solid var(--line); }
 .small.ok, .small.ok * { color: var(--ok); }
 .pane .pick { list-style: none; padding: 0; margin: .5rem 0; display: grid; gap: .35rem; }
@@ -141,8 +138,7 @@ body.login .err { color: var(--bad); min-height: 1.2rem; margin: 0 0 .5rem; }
   .steps { position: static; grid-auto-flow: column; overflow-x: auto; }
   .steps li { white-space: nowrap; border-left: 0; border-bottom: 3px solid transparent; }
   .steps li.now { border-bottom-color: var(--accent); }
-  .tip:hover::after, .tip:focus::after { left: auto; right: -.5rem; top: 1.5rem; width: 15rem; }
-}
+  }
 .summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .45rem 1.2rem; margin: .6rem 0 1rem; }
 .summary div { display: contents; }
 .summary dt { color: var(--muted); }
@@ -150,3 +146,9 @@ body.login .err { color: var(--bad); min-height: 1.2rem; margin: 0 0 .5rem; }
 .row[hidden] { display: none; }
 .pane .warn:empty { display: none; }
 .pane .code { font: 600 1.35rem/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .04em; margin: .3rem 0 .6rem; }
+h2 .tip { margin-left: .3rem; vertical-align: 1px; }
+.stats dt .tip { width: 1rem; height: 1rem; font-size: .65rem; }
+.tip-bubble { position: fixed; z-index: 10; max-width: min(20rem, calc(100vw - 16px)); padding: .55rem .7rem; border-radius: 6px;
+  background: #0b0f13; border: 1px solid var(--line); color: var(--text); font-size: .82rem; line-height: 1.4;
+  box-shadow: 0 4px 16px rgb(0 0 0 / .4); pointer-events: none; }
+.tip-bubble[hidden] { display: none; }
