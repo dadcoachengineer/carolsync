@@ -36,6 +36,7 @@ from faces import FaceRig, load_maps
 from fpp import FPPClient
 from director import Director
 from icy import IcyReader, set_title
+from reload import ConfigWatcher, signature
 from telemetry import Telemetry
 
 RUN = True
@@ -136,33 +137,49 @@ class Faces:
             raise SystemExit(f"faces.maps has no face for overlay(s) {missing}; maps cover {sorted(maps)}. "
                              "Re-run tools/import_xlights.py with --map \"<xLights model>=<overlay>\".")
         self.fpp = FPPClient(f["host"], self.names, log=log)
-        colors = cfg["faces"].get("colors", {})
-        self.rigs = {o["name"]: FaceRig(o["name"], maps[o["name"]], colors, o.get("channel_count"))
-                     for o in f["overlays"]}
+        self.maps, self.overlays = maps, list(f["overlays"])
+        self.rigs = self._rigs(cfg["faces"].get("colors", {}))
         self.fpp.ensure({n: r.n for n, r in self.rigs.items()})
-        dcfg = dict(cfg.get("director") or {})
-        voices = dict(dcfg.get("voices") or {})
-        voices.setdefault("low", [o["name"] for o in f["overlays"] if o.get("voice") == "low"])
-        voices.setdefault("high", [o["name"] for o in f["overlays"] if o.get("voice") == "high"])
-        dcfg["voices"] = voices
-        self.director = Director(list(self.rigs), dcfg)
+        self.director = self._director(cfg.get("director"))
         self.gate = Gate(self.fpp, cfg)
         if self.gate.enabled:
             self.fpp.set_enabled(False)          # start closed; the gate opens on the interstitial
         self.t0 = time.monotonic()
         self.song_starts = collections.deque()     # frame idx where a new ICY title begins
 
+    def _rigs(self, colors):
+        return {o["name"]: FaceRig(o["name"], self.maps[o["name"]], colors, o.get("channel_count"))
+                for o in self.overlays}
+
+    def _director(self, director_cfg):
+        dcfg = dict(director_cfg or {})
+        voices = dict(dcfg.get("voices") or {})
+        voices.setdefault("low", [o["name"] for o in self.overlays if o.get("voice") == "low"])
+        voices.setdefault("high", [o["name"] for o in self.overlays if o.get("voice") == "high"])
+        dcfg["voices"] = voices
+        return Director([o["name"] for o in self.overlays], dcfg)
+
+    def reconfigure(self, director=None, colors=None):
+        """hot reload. Each part is built in full, then swapped in with one assignment, so the face
+        worker sees either the old object or the new one. A new Director starts fresh (who sings,
+        blink timers); new rigs keep sizes, only colors and blink settings change."""
+        if director is not None:
+            self.director = self._director(director)
+        if colors is not None:
+            self.rigs = self._rigs(colors)
+
     def show(self, shape, openness, info=None):
         t = time.monotonic() - self.t0
-        plan = self.director.step(t, shape, openness, info)    # stateful: runs even while gated
+        director, rigs = self.director, self.rigs
+        plan = director.step(t, shape, openness, info)          # stateful: runs even while gated
         if self.tel:
-            self.tel.set_plan(plan, self.director.mode, self.director.who)
+            self.tel.set_plan(plan, director.mode, director.who)
         with self.gate.lock:
             if not self.gate.open:
                 return
             errors = self.fpp.errors
             self.fpp.write_all({n: rig.render(plan[n][0], plan[n][1], eyes_closed=plan[n][2], outline_k=plan[n][3])
-                                for n, rig in self.rigs.items()})
+                                for n, rig in rigs.items()})
             if self.tel and self.fpp.errors == errors:
                 self.tel.mark("fpp_write")             # only error-free rounds count as fresh for /healthz
 
@@ -256,6 +273,23 @@ def stats_report(mode, stats, backlog_s, compute_s, fpp_errors, latency, gate_op
     return text, fields
 
 
+def apply_live(new, paths, faces, analyzer, sync, separator_latency):
+    """hot-apply the live keys (reload.LIVE) of a validated config. sync: the main loop's mutable
+    {"face_offset": seconds, "delay_ms": ms}. New face_offset applies to frames queued from now on."""
+    def touched(prefix):
+        return any(p == prefix or p.startswith(prefix + ".") for p in paths)
+    if touched("analysis.visemes"):
+        analyzer.set_visemes(new["analysis"]["visemes"])
+    if touched("director") or touched("faces.colors"):
+        faces.reconfigure(director=new["director"] if touched("director") else None,
+                          colors=new["faces"]["colors"] if touched("faces.colors") else None)
+    if touched("sync.face_offset_ms"):
+        sync["face_offset"] = new["sync"]["face_offset_ms"] / 1000.0
+        if (sync["delay_ms"] + new["sync"]["face_offset_ms"]) / 1000.0 <= separator_latency:
+            log("[run] WARNING: delay_ms + face_offset_ms is below separator latency; faces will lag. "
+                "Raise delay_ms.", level="warning")
+
+
 def start_server(cfg, tel):
     """the status server (server.py), or None when disabled or it could not bind."""
     s = cfg.get("server") or {}
@@ -273,6 +307,7 @@ def start_server(cfg, tel):
 
 def main():
     logs.setup()
+    cfg_sig = signature(cfgmod.config_path())
     cfg = load_cfg()
     sr = cfg["upstream"]["sample_rate"]
     s = cfg["sync"]
@@ -280,7 +315,7 @@ def main():
     fn = int(sr * frame_ms / 1000)
     frame_bytes = fn * 2 * 2
     delay_frames = int(s["delay_ms"] / frame_ms)
-    face_offset = s["face_offset_ms"] / 1000.0
+    sync = {"face_offset": s["face_offset_ms"] / 1000.0, "delay_ms": s["delay_ms"]}    # face_offset: hot-reloadable
 
     tel = Telemetry()
     faces = Faces(cfg, tel)
@@ -340,6 +375,10 @@ def main():
     clock = MediaClock(frame_ms / 1000.0)
     tel.attach(analyzer=analyzer, faces=faces, clock=clock)
     http = start_server(cfg, tel)
+    watcher = ConfigWatcher(cfgmod.config_path(), cfg, log=log,
+                            apply=lambda new, paths: apply_live(new, paths, faces, analyzer, sync, need),
+                            sig=cfg_sig)
+    threading.Thread(target=watcher.run, args=(stop,), name="config-watch", daemon=True).start()
     try:
         while RUN:
             buf = pull.stdout.read(frame_bytes)
@@ -375,7 +414,7 @@ def main():
                     push = ffmpeg_push(cfg)
                     tel.count("push_respawns")
                     continue
-                faceq.put((clock.at(j, time.monotonic()) + face_offset, j))
+                faceq.put((clock.at(j, time.monotonic()) + sync["face_offset"], j))
                 while titles and titles[0][0] <= j:
                     _, t = titles.popleft()
                     faces.song_starts.append(j)

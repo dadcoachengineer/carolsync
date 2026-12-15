@@ -123,6 +123,7 @@ class Analyzer:
         self.pending = []           # (idx, stereo frame) not yet blocked
         self.stop = threading.Event()
         self.compute_s = collections.deque(maxlen=20)
+        self._reconf = collections.deque(maxlen=1)     # hot reload: newest analysis.visemes wins
         self.t = threading.Thread(target=self._run, daemon=True)
         self.t.start()
 
@@ -141,6 +142,11 @@ class Analyzer:
             with self.cv:
                 self.q.append(blk)
                 self.cv.notify()
+
+    def set_visemes(self, visemes):
+        """hot reload of analysis.visemes. Applied by the worker before its next block, so a block is
+        never classified half with old settings. The new classifier starts with fresh level tracking."""
+        self._reconf.append(dict(visemes or {}))
 
     def backlog_s(self):
         return len(self.q) * self.block_frames * self.frame_ms / 1000.0
@@ -178,6 +184,10 @@ class Analyzer:
                 self.mode, self.sep, self.retry_at = "demucs", self.demucs, None
                 self._new_classifier()
                 self.compute_s.clear()
+            while self._reconf:
+                self.cfg = {**self.cfg, "visemes": self._reconf.popleft()}
+                if self.mode != "energy":                # energy mode has no viseme classifier
+                    self._new_classifier()
             t0 = time.monotonic()
             try:
                 self._analyze(blk)

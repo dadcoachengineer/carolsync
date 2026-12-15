@@ -148,5 +148,20 @@ def test_telemetry_records_the_plan_always_and_writes_only_when_open():
     s.shutdown()
 
 
+def test_hot_reconfigure_swaps_director_and_rigs():
+    STATE.update(playlist="CarolSync", status="playing", up=True)
+    s, f = setup(); f.gate.check()
+    f.show("rest", 0.0); n1 = data_writes()
+    f.show("rest", 0.0); assert data_writes() == n1                  # identical frame: skipped
+    d0, sizes = f.director, {n: r.n for n, r in f.rigs.items()}
+    f.reconfigure(colors={"outline_rgb": [200, 0, 0]})
+    assert f.director is d0 and {n: r.n for n, r in f.rigs.items()} == sizes
+    assert f.rigs["CS_Prop1"].c_outline == (200, 0, 0)
+    f.show("rest", 0.0); assert data_writes() == n1 + 3               # new colors reach FPP
+    f.reconfigure(director={"idle": {"after_s": 9.0}})
+    assert f.director is not d0 and f.director.idle_after == 9.0 and f.director.names == list(sizes)
+    s.shutdown()
+
+
 if __name__ == "__main__":
     test_gate_follows_playlist_and_fails_closed(); test_reopen_rewrites_even_if_frame_unchanged(); print("ok")
