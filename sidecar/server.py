@@ -15,6 +15,10 @@ HTTP status server: FastAPI on uvicorn in a background thread (server.host:serve
   GET /api/sync  the running face_offset_ms and what config.yaml says (sync_control.py); when a
   PUT /api/sync  SyncControl is given. PUT {"face_offset_ms": n} applies n at once (0..10000).
                  Status events then carry "sync" too.
+  GET  /api/config        config.yaml as text (password masked), its hash, whether saving is possible
+  POST /api/config/check  {"text"}: check.py's checks plus which changes apply live / need a restart
+  PUT  /api/config        {"text", "base"}: save (config_editor.py); 409 if the file changed since
+                          read, 403 if read-only, 422 with the problems if it has errors
 
 A failure to bind (port in use) is logged and the pipeline keeps running: the lights matter more
 than the status page, and a dead /healthz is itself the signal.
@@ -31,6 +35,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Str
 from fastapi.staticfiles import StaticFiles
 
 import auth
+from config_editor import MAX_BYTES, EditorError
 
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 MAX_STREAMS = 8
@@ -133,10 +138,12 @@ def _esc(v):
     return str(v).replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
 
 
-def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, faces_interval_s=0.1, sync=None):
+def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, faces_interval_s=0.1, sync=None,
+             editor=None):
     """snapshot: callable returning a Telemetry snapshot dict. token: CAROLSYNC_TOKEN or None (see auth.py).
     faces: optional callable returning Telemetry.faces_view(), streamed for the face preview.
-    sync: optional SyncControl, for the sync slider (/api/sync)."""
+    sync: optional SyncControl, for the sync slider (/api/sync).
+    editor: optional ConfigEditor, for the config editor (/api/config)."""
     app = FastAPI(title="CarolSync", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.stopping = threading.Event()
     app.state.streams = 0
@@ -183,6 +190,52 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
                 return sync.from_web(body["face_offset_ms"])
             except ValueError as e:
                 return JSONResponse({"error": str(e)}, status_code=400)
+
+    if editor is not None:
+        def refused(e):
+            return JSONResponse({"error": str(e)}, status_code=e.status)
+
+        async def text_body(request, need_base=False):
+            """(body, None) or (None, error response)."""
+            try:
+                if int(request.headers.get("content-length") or 0) > 2 * MAX_BYTES:
+                    return None, JSONResponse({"error": "request too large"}, status_code=413)
+                body = await request.json()
+            except ValueError:
+                return None, JSONResponse({"error": "body must be JSON"}, status_code=400)
+            if not isinstance(body, dict) or not isinstance(body.get("text"), str) or \
+                    (need_base and not isinstance(body.get("base"), str)):
+                want = '{"text": ..., "base": <hash from GET /api/config>}' if need_base else '{"text": ...}'
+                return None, JSONResponse({"error": f"expected {want}"}, status_code=400)
+            return body, None
+
+        @app.get("/api/config")
+        def get_config():
+            try:
+                return editor.read()
+            except EditorError as e:
+                return refused(e)
+
+        @app.post("/api/config/check")
+        async def check_config(request: Request):
+            body, err = await text_body(request)
+            if err:
+                return err
+            try:
+                return editor.check(body["text"])
+            except EditorError as e:
+                return refused(e)
+
+        @app.put("/api/config")
+        async def save_config(request: Request):
+            body, err = await text_body(request, need_base=True)
+            if err:
+                return err
+            try:
+                result = editor.save(body["text"], body["base"])
+            except EditorError as e:
+                return refused(e)
+            return JSONResponse(result, status_code=200 if result["ok"] else 422)
 
     @app.get("/events")
     async def events(request: Request):

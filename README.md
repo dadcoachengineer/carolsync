@@ -149,19 +149,11 @@ messages and crash tracebacks (in `exc`) are wrapped too, so every line parses.
 
 ### Web UI
 
-Open `http://127.0.0.1:8020/` on the sidecar host (or an SSH tunnel to it) for a live status page:
-health, the now-playing title, gate and pipeline numbers, updated every second, and a face preview:
-a neutral drawing of each prop with the mouth shape, eyes and outline it is showing, ten times a
-second. The real prop changes mouth brightness with openness, not size, and the preview does the
-same. It is for monitoring; calibrate sync by eye at the display ([docs/calibration.md](docs/calibration.md)).
-
-The Sync card changes `sync.face_offset_ms` at once (0 to 10000 ms), for calibration without
-editing files. It does not write `config.yaml`: a restart goes back to the file's value, and the
-card shows both values and the line to copy in until they match. Editing `face_offset_ms` in
-`config.yaml` replaces a value set in the web UI. API: `GET`/`PUT /api/sync`
-(`{"face_offset_ms": 2150}`, `Content-Type: application/json`). On another machine, set `server.host` and `CAROLSYNC_TOKEN` (see
-[Security notes](#security-notes)); the page then asks for the token once and keeps you signed in for 30 days
-on that browser. Up to 8 browsers can watch at once.
+Open `http://127.0.0.1:8020/` on the sidecar host (or through an SSH tunnel) for a live status page:
+health, the now-playing title, gate and pipeline numbers, a face preview of every prop, a sync
+slider for calibration, and a config editor that checks `config.yaml` before saving. From another
+machine, set `server.host` and `CAROLSYNC_TOKEN` (see [Security notes](#security-notes)).
+Details, and how to let the editor save: [docs/web-ui.md](docs/web-ui.md).
 
 ### Status endpoints
 
@@ -217,6 +209,9 @@ edit before using it:
   `server.host` to a LAN address, set `CAROLSYNC_TOKEN` (16+ characters) in `.env`; the sidecar
   refuses to listen beyond localhost without it. The token is never logged. Use plain HTTP only
   on your own LAN; put a TLS reverse proxy in front for anything wider.
+- The web UI's config editor saves only if you make the config folder writable for the container
+  ([docs/web-ui.md](docs/web-ui.md)); anyone who can open the page can then change the config. It
+  never sends the Icecast password to the browser.
 - Only re-stream audio you have the right to play. CarolSync re-streams locally to your own FPP.
 
 ## Limitations

@@ -12,7 +12,6 @@ exist here, the file of the same name next to config.yaml is checked instead, wh
 compose layout (./config is mounted at /config). --maps overrides; --no-maps skips the maps.
 """
 import argparse
-import os
 import sys
 
 import config as cfgmod
@@ -26,25 +25,12 @@ def main(argv=None):
     ap.add_argument("--no-maps", action="store_true", help="skip the face map checks")
     a = ap.parse_args(argv)
 
-    notes, warnings, errors = [], [], []
     try:
-        model, warnings = cfgmod.validate(cfgmod.read_yaml(a.config))
-        if not a.no_maps:
-            mp = a.maps or model.faces.maps
-            if not a.maps and not os.path.exists(mp):
-                local = os.path.join(os.path.dirname(os.path.abspath(a.config)), os.path.basename(mp))
-                if os.path.exists(local):
-                    notes.append(f"faces.maps: {mp} not found here; checked {local} instead")
-                    mp = local
-            e2, w2 = cfgmod.check_face_maps(model, cfgmod.read_maps(mp), mp)
-            errors += e2
-            warnings += w2
-        if not (os.environ.get("ICECAST_SOURCE_PASSWORD") or model.republish.source_pass):
-            warnings.append("republish.source_pass: not set here; the sidecar needs ICECAST_SOURCE_PASSWORD "
-                            "from .env at runtime")
+        raw = cfgmod.read_yaml(a.config)
     except cfgmod.ConfigError as e:
-        errors += e.errors
-        warnings += e.warnings
+        model, errors, warnings, notes = None, e.errors, e.warnings, []
+    else:
+        model, errors, warnings, notes = cfgmod.review(raw, a.config, maps=a.maps, check_maps=not a.no_maps)
 
     for m in notes:
         print(f"  note: {m}")
