@@ -761,6 +761,89 @@ function wireConnections() {
   $("conn-restart-btn").addEventListener("click", () => { $("conn-restart-btn").disabled = true; restartNow(bannerSay); });
 }
 
+// ---- sign-in: the web password and the access code (auth.py /api/access) ----
+
+async function accessCall(url, body) {
+  const r = await fetch(url, {
+    method: body === undefined ? "GET" : "POST",
+    headers: body === undefined ? { Accept: "application/json" } : { "Content-Type": "application/json", Accept: "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (r.status === 401) { window.location.assign("/login"); throw new Error("signed out"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(data.error || `failed (${r.status})`); e.status = r.status; throw e; }
+  return data;
+}
+
+function say(id, text, cls) {
+  const p = $(id);
+  p.textContent = text;
+  p.className = `small ${cls || ""}`;
+}
+
+async function accessLoad() {
+  try {
+    const a = await accessCall("/api/access");
+    $("access-code").value = a.token;
+    $("access-new").hidden = a.from_env;
+    if (a.from_env) say("access-msg", "This code is CAROLSYNC_TOKEN in .env: change it there, then restart CarolSync.", "muted");
+    $("access-card").hidden = false;
+  } catch (e) {
+    $("access-card").hidden = true;                       // no sign-in on this server (localhost only), or an old one
+  }
+}
+
+function wireAccess() {
+  $("pw-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if ($("pw-new").value !== $("pw-confirm").value) { say("pw-msg", "The two new passwords don't match.", "err"); return; }
+    const button = $("pw-form").querySelector("button");
+    button.disabled = true;
+    try {
+      await accessCall("/api/access/password", { current: $("pw-current").value, new: $("pw-new").value });
+      $("pw-form").reset();
+      say("pw-msg", "Password changed.", "ok");
+    } catch (e) {
+      say("pw-msg", e.message, "err");
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $("access-form").addEventListener("submit", (ev) => ev.preventDefault());
+  $("access-show").addEventListener("click", () => {
+    const shown = $("access-code").type === "text";
+    $("access-code").type = shown ? "password" : "text";
+    $("access-show").textContent = shown ? "Show" : "Hide";
+  });
+  $("access-copy").addEventListener("click", async () => {
+    const input = $("access-code");
+    try {
+      await navigator.clipboard.writeText(input.value);   // only on https or localhost
+    } catch (_) {
+      const type = input.type;
+      input.type = "text"; input.select(); document.execCommand("copy"); input.type = type;
+    }
+    say("access-msg", "Copied.", "ok");
+  });
+  $("access-new").addEventListener("click", () => { $("access-confirm").hidden = false; $("access-new").disabled = true; });
+  $("access-new-no").addEventListener("click", () => { $("access-confirm").hidden = true; $("access-new").disabled = false; });
+  $("access-new-yes").addEventListener("click", async () => {
+    $("access-new-yes").disabled = true;
+    try {
+      const r = await accessCall("/api/access/token", {});
+      $("access-code").value = r.token;
+      $("access-code").type = "text"; $("access-show").textContent = "Hide";
+      say("access-msg", "New code saved. Give it to the scripts and tools that used the old one.", "ok");
+    } catch (e) {
+      say("access-msg", e.message, "err");
+    } finally {
+      $("access-new-yes").disabled = false;
+      $("access-confirm").hidden = true;
+      $("access-new").disabled = false;
+    }
+  });
+}
+
 function connect() {
   const es = new EventSource("/events");
   es.addEventListener("open", () => {
@@ -791,4 +874,6 @@ wireSync();
 wireConfig();
 wireConnections();
 wireLogs();
+wireAccess();
+accessLoad();
 connect();

@@ -186,9 +186,10 @@ PyTorch, `analysis.mode: midside`).
   enables, clears and writes the overlays named in your config; it never creates or resizes overlays.
 - The status endpoints listen on localhost by default and then answer only requests addressed to
   localhost (so a web page in your browser cannot reach them by DNS rebinding). To bind
-  `server.host` to a LAN address, CarolSync needs an access code: the one the setup wizard showed
-  (kept in `config/token`), or `CAROLSYNC_TOKEN` (16+ characters) in `.env`. It refuses to listen
-  beyond localhost without one. The code is never logged.
+  `server.host` to a LAN address, CarolSync needs an access code: the one the setup wizard made
+  (kept in `config/token`, shown on the dashboard's Sign-in card), or `CAROLSYNC_TOKEN` (16+
+  characters) in `.env`. It refuses to listen beyond localhost without one. The code is never
+  logged. Browsers sign in with a web password, chosen by the first browser to open the page.
 - Apps such as the FPP plugin connect only after you type their code and press Allow in the web UI.
   Each gets its own key, which reaches status, the face preview and sync, not the config; remove it
   under Connected apps. Use plain HTTP only

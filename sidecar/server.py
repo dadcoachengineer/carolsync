@@ -159,7 +159,8 @@ def _esc(v):
 
 
 def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, faces_interval_s=0.1, sync=None,
-             editor=None, tail=None, layout=None, pairing=None, connections=None, restart=None):
+             editor=None, tail=None, layout=None, pairing=None, connections=None, restart=None,
+             passwords=None, token_from_env=False, log=None):
     """snapshot: callable returning a Telemetry snapshot dict. token: CAROLSYNC_TOKEN or None (see auth.py).
     faces: optional callable returning Telemetry.faces_view(), streamed for the face preview.
     sync: optional SyncControl, for the sync slider (/api/sync).
@@ -169,15 +170,18 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
     pairing: optional pairing.Pairing, for /api/pair/* (connecting the FPP plugin).
     connections: optional connections.Connections, for the Connections card (/api/connections).
     restart: optional callable that restarts the sidecar cleanly, for /api/restart. It returns None, or
-    why it won't (shown to the user)."""
+    why it won't (shown to the user).
+    passwords: optional auth.Passwords: browsers sign in with the web password, and /api/access shows the
+    access code (token_from_env: it is CAROLSYNC_TOKEN, so it can't be replaced here). log: for [auth] lines."""
     app = FastAPI(title="CarolSync", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.stopping = threading.Event()
     app.state.streams = 0
+    access = dict(passwords=passwords, token_from_env=token_from_env, log=log)
     if pairing is not None:
         auth.install(app, auth.Guard(token, device=pairing.check, device_routes=DEVICE_ROUTES,
-                                     open_paths=("/api/pair/request", "/api/pair/poll")))
+                                     open_paths=("/api/pair/request", "/api/pair/poll"), **access))
     else:
-        auth.install(app, auth.Guard(token))
+        auth.install(app, auth.Guard(token, **access))
 
     @app.middleware("http")
     async def _headers(request, call_next):           # added last, so it wraps the guard's refusals too
@@ -452,13 +456,14 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
     return app
 
 
-def make_setup_app(wizard, code):
-    """first-run setup (setup_wizard.py): the wizard page and its API, behind the one-time setup code,
-    with the same guard and headers as the full app. Everything else answers 503: not set up yet."""
+def make_setup_app(wizard, code, passwords=None, log=None):
+    """first-run setup (setup_wizard.py): the wizard page and its API, with the same guard and headers as
+    the full app. code: the access token the wizard will save. With passwords, the first visitor chooses
+    the web password and is signed in; without, the browser signs in with the code. Everything else
+    answers 503: not set up yet."""
     app = FastAPI(title="CarolSync setup", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.stopping = threading.Event()
-    guard = auth.Guard(code)
-    guard.label = auth.SETUP_LABEL
+    guard = auth.Guard(code, passwords=passwords, log=log)
     auth.install(app, guard)
 
     @app.middleware("http")
@@ -540,11 +545,7 @@ def make_setup_app(wizard, code):
             result = await run_in_threadpool(wizard.finish, data)
         except setup_wizard.SetupError as e:
             return failed(e)
-        resp = JSONResponse(result)
-        if result.get("token"):                       # the new access code: stay signed in across the restart
-            resp.set_cookie(auth.COOKIE, auth.session_value(result["token"]), max_age=auth.COOKIE_MAX_AGE,
-                            httponly=True, samesite="strict", secure=request.url.scheme == "https", path="/")
-        return resp
+        return JSONResponse(result)                   # the token is the one this browser signed in with
 
     return app
 

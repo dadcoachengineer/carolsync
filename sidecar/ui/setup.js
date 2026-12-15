@@ -379,23 +379,17 @@ $("finish").addEventListener("click", async () => {
       accents: usedAccents(),
     });
     const box = [el("p", "Saved. CarolSync is starting.", "ok"), nextSteps()];
-    if (r.token) {
-      box.push(el("p", "Your access code for this page, for other browsers and phones. Write it down; it isn't shown again:"),
-        el("p", r.token, "code"),
-        el("p", "Lost it? It's in the file token in CarolSync's config folder.", "muted small"));
-      const go = el("button", "Starting...");
-      go.type = "button";
-      go.className = "primary";
-      go.disabled = true;
-      go.addEventListener("click", () => { window.location.href = "/"; });
-      const row = el("div", null, "row");
-      row.append(go);
-      box.push(row);
-      waitForStart(() => { go.disabled = false; go.textContent = "Open the dashboard"; });
-    } else {
-      box.push(el("p", "Sign in with your CAROLSYNC_TOKEN. This page opens the dashboard in a moment.", "muted small"));
-      waitForStart(() => { window.location.href = "/"; });
-    }
+    box.push(el("p", "This browser stays signed in. Other browsers and phones sign in with the password you chose. "
+      + "Scripts and tools use the access code on the dashboard's Sign-in card.", "muted small"));
+    const go = el("button", "Starting...");
+    go.type = "button";
+    go.className = "primary";
+    go.disabled = true;
+    go.addEventListener("click", () => { window.location.href = "/"; });
+    const row = el("div", null, "row");
+    row.append(go);
+    box.push(row);
+    waitForStart(() => { go.disabled = false; go.textContent = "Open the dashboard"; });
     out.replaceChildren(...box);
     $("finish-nav").hidden = true;
   } catch (e) {

@@ -1,8 +1,8 @@
 """
 First-run setup: what the wizard at /setup asks for, checks and saves.
 
-With no config.yaml, sidecar.py starts only the web server, in setup mode (server.make_setup_app),
-behind a one-time setup code it prints in its log. The wizard then walks through:
+With no config.yaml, sidecar.py starts only the web server, in setup mode (server.make_setup_app). The
+first visitor chooses the web password (auth.Passwords), then the wizard walks through:
 
   1. the radio station     probe_stream: does the address answer with audio, and what is playing
   2. FPP                   find_fpp (fpp.local, then this host's private /24) and fpp_info: its name,
@@ -11,9 +11,10 @@ behind a one-time setup code it prints in its log. The wizard then walks through
                            real nodes, matched to FPP's overlay models by name
   4. voices, 5. playlist   chosen in the browser
   6. finish                build: config.yaml and face_maps.json, checked with config.load exactly as
-                           a start would check them, then written with a new access code
-                           (auth.save_token; the setup code in the log stops working), unless
-                           CAROLSYNC_TOKEN is set. An existing face_maps.json is kept as .bak.
+                           a start would check them, then written with the access code this
+                           run made (auth.save_token, for scripts and apps; the dashboard shows
+                           it), unless CAROLSYNC_TOKEN is set. An existing face_maps.json is kept
+                           as .bak.
                            config.yaml is written last: once it exists, the next start is a normal one.
 
 The wizard talks to FPP read-only and never changes it.
@@ -409,7 +410,7 @@ class Wizard:
                 raise SetupError(f"CarolSync can't write to its config folder ({folder}). Run install.sh, or "
                                  "see docs/web-ui.md on letting it save.", status=500)
             self._check(text, maps, folder)
-            token = None if auth.token_from_env(self.env) else auth.new_setup_code()
+            token = None if auth.token_from_env(self.env) else self.token
             try:
                 if os.path.exists(maps_path):
                     shutil.copy2(maps_path, maps_path + ".bak")
@@ -421,7 +422,7 @@ class Wizard:
                 raise SetupError(f"CarolSync couldn't save to {folder} ({e.strerror or e}). Nothing is set up "
                                  "yet; fix that and press Save again.", status=500)
             self.done.set()
-        return {"ok": True, "token": token}
+        return {"ok": True}
 
     def _check(self, text, maps, folder):
         """the same checks a start runs, on copies in a scratch folder."""

@@ -313,6 +313,7 @@ def start_server(cfg, tel, sync=None, editor=None, restart=None):
         log(f"[http] status server unavailable ({e}); the faces keep running without it", level="error")
         return None
     host, token = s.get("host", "127.0.0.1"), auth.load_token(os.environ, cfgmod.config_path())
+    passwords = auth.Passwords(cfgmod.config_path()) if token else None
     ok, reason = auth.bind_policy(host, token)
     if not ok:
         log(f"[http] {reason}. The faces keep running without the status server.", level="error")
@@ -322,10 +323,16 @@ def start_server(cfg, tel, sync=None, editor=None, restart=None):
     srv = Server(make_app(tel.snapshot, s.get("stale_s", 5.0), token, faces=tel.faces_view, sync=sync,
                           editor=editor, tail=logs.tail, layout=tel.faces_layout,
                           pairing=Pairing(cfgmod.config_path(), log=log),
-                          connections=Connections(editor, log=log) if editor else None, restart=restart), host,
-                 s.get("port", 8020), log=log)
+                          connections=Connections(editor, log=log) if editor else None, restart=restart,
+                          passwords=passwords, token_from_env=bool(auth.token_from_env(os.environ)), log=log),
+                 host, s.get("port", 8020), log=log)
     if srv.start():
-        log(f"[http] access: {'token required (CAROLSYNC_TOKEN or config/token)' if token else 'localhost only, no token'}")
+        if not token:
+            log("[http] access: localhost only, no password")
+        elif passwords.is_set():
+            log("[http] access: web password; scripts and apps use the access code (CAROLSYNC_TOKEN or config/token)")
+        else:
+            log("[http] access: no web password yet: the first browser to open the page chooses it", level="warning")
         return srv
     return None
 
@@ -336,7 +343,7 @@ def run_setup(path):
     import auth
     import setup_wizard
     from server import Server, make_setup_app
-    code = auth.token_from_env(os.environ) or auth.new_setup_code()
+    code = auth.token_from_env(os.environ) or auth.load_token({}, path) or auth.new_setup_code()
     host = os.environ.get("CAROLSYNC_SETUP_HOST", "0.0.0.0")
     ok, reason = auth.bind_policy(host, code)
     if not ok:
@@ -344,14 +351,17 @@ def run_setup(path):
         return
     port = int(os.environ.get("CAROLSYNC_SETUP_PORT", "8020"))
     wizard = setup_wizard.Wizard(path, code)
-    srv = Server(make_setup_app(wizard, code), host, port, log=log)
+    passwords = auth.Passwords(path)
+    srv = Server(make_setup_app(wizard, code, passwords=passwords, log=log), host, port, log=log)
     if not srv.start():
         return
     log(f"[setup] no {path} yet: open the setup wizard in a browser on this network", level="warning")
-    shown = "your CAROLSYNC_TOKEN" if auth.token_from_env(os.environ) else code
     for ip in (setup_wizard.local_ips() if host in ("0.0.0.0", "::") else [host]):
-        log(f"[setup]   http://{ip}:{srv.port}/login" + ("" if shown != code else f"#code={code}"))
-    log(f"[setup] setup code: {shown}")
+        log(f"[setup]   http://{ip}:{srv.port}/")
+    if passwords.is_set():
+        log("[setup] sign in with the web password you chose")
+    else:
+        log("[setup] the first browser to open it chooses the web password")
     wizard.done.wait()
     log("[setup] saved; starting CarolSync with the new config")
     time.sleep(1.0)                                   # the browser gets its answer first

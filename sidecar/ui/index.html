@@ -135,6 +135,39 @@
       <div id="key-new" class="key-new" hidden aria-live="polite"></div>
     </section>
 
+    <section id="access-card" class="card wide" hidden>
+      <h2>Sign-in <span class="tip" tabindex="0" role="note" aria-label="Help: sign-in"
+        data-tip="Browsers sign in to this page with your password. Scripts and tools that can't type a password, such as curl or Prometheus, send the access code instead (Authorization: Bearer and the code).">?</span></h2>
+      <form id="pw-form" class="access-form">
+        <input name="username" value="carolsync" autocomplete="username" hidden>
+        <label for="pw-current">Current password</label>
+        <input id="pw-current" type="password" autocomplete="current-password" required>
+        <label for="pw-new">New password</label>
+        <input id="pw-new" type="password" autocomplete="new-password" minlength="8" maxlength="256" required>
+        <label for="pw-confirm">New password again</label>
+        <input id="pw-confirm" type="password" autocomplete="new-password" minlength="8" maxlength="256" required>
+        <div class="row"><button type="submit">Change password</button>
+          <span class="muted small">Other browsers are signed out.</span></div>
+        <p id="pw-msg" class="small" aria-live="polite"></p>
+      </form>
+      <form id="access-form" class="access-code">
+        <label for="access-code">Access code</label>
+        <div class="row">
+          <input id="access-code" class="code" type="password" readonly autocomplete="off">
+          <button id="access-show" type="button">Show</button>
+          <button id="access-copy" type="button">Copy</button>
+          <button id="access-new" type="button">New code</button>
+        </div>
+        <div id="access-confirm" class="row" hidden>
+          <span class="small">Scripts and tools that use the old code stop working until you give them the new one.
+            Paired apps such as the FPP plugin keep working.</span>
+          <button id="access-new-yes" type="button" class="primary">Replace it</button>
+          <button id="access-new-no" type="button">Cancel</button>
+        </div>
+        <p id="access-msg" class="small" aria-live="polite"></p>
+      </form>
+    </section>
+
     <section class="card wide">
       <details id="config-card">
         <summary><h2>Config editor <span class="muted small">config.yaml</span></h2></summary>
