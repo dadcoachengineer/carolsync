@@ -45,6 +45,8 @@
   push cannot connect, ffmpeg prints its output URL with the password. ffmpeg's stderr now passes
   through the sidecar, which masks registered secrets (human format: the raw line otherwise
   unchanged). Its lines also reach the web UI's log tail in both formats (#16).
+- Hot reload no longer reports a change to an unknown (misspelled) key as "restart required"; it
+  is only warned about, with the did-you-mean, as the config editor already did (#17).
 
 ## 0.2.0 (2026-12-14): hardening
 
