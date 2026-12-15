@@ -1,5 +1,53 @@
 # Upgrading
 
+## 0.3.0 to 0.4.0
+
+0.4.0 adds the setup wizard, connecting apps (the FPP plugin, Home Assistant) and the Connections
+card. The audio pipeline and sync timing are unchanged, and a 0.3.0 `config.yaml` works as it is:
+no keys were added or renamed.
+
+### Steps
+
+```bash
+git pull
+docker compose build sidecar
+docker compose up -d
+docker compose ps                                            # sidecar shows (healthy) within a minute
+docker compose run --rm --no-deps sidecar python check.py    # new warnings, if any (see below)
+```
+
+On an ARM host (Raspberry Pi 5, Apple Silicon) the build now works, and takes longer: it compiles
+one Demucs dependency ([cpu-only.md](cpu-only.md)).
+
+### Behavior changes to check
+
+| Change | Affects you if |
+|---|---|
+| `check.py` and startup warn about configs that run differently from what was probably meant: no `gate.playlists`, no `voice:` tags or tags on one side only, face map keys CarolSync doesn't use (#22). Warnings never stop a start. | Any of these shows up. Each says what runs instead and how to say it is intended. |
+| `director.voices.male` / `female` (the legacy names for `low` / `high`) now apply when no overlay has a `voice:` tag. In 0.3.0 they were ignored and every prop sang every part (#22). | You set those names and no `voice:` tags: the low/high split now happens. |
+| A reversed node range in a face map (`48-1`) now lights the same nodes as `1-48`. In 0.3.0 it lit nothing. | A face map has a reversed range: those parts now light. |
+| `compose.yaml` mounts `./config` read-write, and its healthcheck runs `python healthcheck.py`. | You keep your own compose file: make the same two changes, or keep `:ro` and the old healthcheck (setup mode then shows unhealthy). |
+| The status server reads its token from `config/token` when `CAROLSYNC_TOKEN` is not set. Only the setup wizard writes that file. | Never, on an install set up by hand. |
+| `/api/` writes need a Content-Type of exactly `application/json`, and request bodies are capped (413 past the cap) (#24). | A script of yours writes to `/api/sync` or `/api/config` with another type. |
+
+### New, optional
+
+- **Saving from the web UI.** The config editor, the Connections card and Connected apps save in
+  the config folder only when uid 10001 may write it. A new install gets that from `install.sh`; an
+  existing one stays check-only until you run `sudo chown -R 10001 config`
+  ([web-ui.md](web-ui.md#saving)).
+- **Connections card.** Change the radio station or FPP with Test, Save and Restart now.
+- **The FPP plugin and Home Assistant.** Both reach CarolSync over the network, so they need
+  `server.host` on a LAN address (or `0.0.0.0`) and an access code (`CAROLSYNC_TOKEN`). Then see
+  the [plugin](https://github.com/dadcoachengineer/fpp-plugin-carolsync) and
+  [home-assistant.md](home-assistant.md).
+
+### Rolling back
+
+Check out `v0.3.0` and rebuild. The config needs no change. 0.3.0 ignores `config/token` and
+`config/devices.json`: without `CAROLSYNC_TOKEN` in `.env` it then runs with no access code, so it
+refuses a LAN `server.host` and serves only this machine. The two fixes above revert too.
+
 ## 0.2.0 to 0.3.0
 
 0.3.0 adds the web UI ([web-ui.md](web-ui.md)). The pipeline, sync and face rendering are
