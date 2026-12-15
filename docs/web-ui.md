@@ -132,15 +132,17 @@ Other apps, such as the [FPP plugin](https://github.com/dadcoachengineer/fpp-plu
 by asking, and you allow them here:
 
 1. In the app, press Connect. It shows a 4-digit code.
-2. A request shows at the top of this page with the app's name, its address and the same code.
-   Check the codes match, then press Allow (or Deny).
+2. A request shows at the top of this page with the app's name and the address it asked from. Type
+   the code the app shows and press Allow (or Deny). This page never shows the code, so only the app
+   in front of you can be allowed; three wrong codes deny the request.
 3. The app gets its own key and appears under Connected apps. Remove takes the key away; your access
    code doesn't change.
 
 A connected app's key reaches only the status, the face preview data and the sync offset: never the
 config editor, the log or connections. Keys are kept as hashes in `devices.json` next to
 `config.yaml`, so allowing an app needs the same write access as saving from the editor. Requests
-expire after 5 minutes; at most 3 wait at once.
+expire after 5 minutes; at most 3 wait at once, one per address. Requests, answers and removals are
+logged (`[pair]`), without keys.
 
 ## API
 

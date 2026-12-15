@@ -461,23 +461,33 @@ function renderPairing(p) {
     const box = $("pair-requests");
     box.hidden = !asks.length;
     box.replaceChildren(...asks.map((a) => {
-      const row = el("div", null, "row");
+      const form = el("form", null, "row");
       const text = el("p");
-      text.append(el("strong", a.name), ` (${a.from}) wants to connect. Check that it shows the code `,
-        el("strong", a.code, "pair-code"), ", then allow it.");
-      const err = el("span", "", "err small");
-      const button = (label, allow, cls) => {
-        const b = el("button", label, cls);
-        b.type = "button";
-        b.addEventListener("click", async () => {
-          row.querySelectorAll("button").forEach((x) => { x.disabled = true; });
-          try { await pairCall("/api/pair/decide", { id: a.id, allow }); text.textContent = allow ? `Allowed ${a.name}.` : `Denied ${a.name}.`; }
-          catch (e) { err.textContent = e.message; row.querySelectorAll("button").forEach((x) => { x.disabled = false; }); }
-        });
-        return b;
+      text.append(el("strong", a.name), " wants to connect.", el("br"),
+        el("span", `Asked from ${a.from}. Type the code it shows to allow it.`, "muted small"));
+      const code = el("input");
+      code.type = "text"; code.inputMode = "numeric"; code.maxLength = 4; code.autocomplete = "off";
+      code.className = "pair-code"; code.placeholder = "0000";
+      code.setAttribute("aria-label", `Code shown by ${a.name}`);
+      const err = el("p", "", "err small");
+      const allow = el("button", "Allow", "primary");
+      allow.type = "submit";
+      const deny = el("button", "Deny");
+      deny.type = "button";
+      const decide = async (yes) => {
+        form.querySelectorAll("button, input").forEach((x) => { x.disabled = true; });
+        try {
+          await pairCall("/api/pair/decide", { id: a.id, allow: yes, code: code.value });
+          text.textContent = yes ? `Allowed ${a.name}.` : `Denied ${a.name}.`;
+        } catch (e) {
+          err.textContent = e.message;
+          form.querySelectorAll("button, input").forEach((x) => { x.disabled = false; });
+        }
       };
-      row.append(text, button("Allow", true, "primary"), button("Deny", false), err);
-      return row;
+      form.addEventListener("submit", (ev) => { ev.preventDefault(); decide(true); });
+      deny.addEventListener("click", () => decide(false));
+      form.append(text, code, allow, deny, err);
+      return form;
     }));
   }
   const devKey = devices.map((d) => d.id).join(",");

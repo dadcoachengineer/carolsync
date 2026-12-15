@@ -3,14 +3,17 @@ Pairing: another app (the FPP plugin) asks to connect, you allow it in the Carol
 its own device token.
 
   1. the app     POST /api/pair/request {"name"}         -> {"id", "poll", "code", "expires_s"}   (open)
-  2. both screens show the same 4-digit code; you check it and click Allow (or Deny) in CarolSync
-                 POST /api/pair/decide {"id", "allow"}                                          (signed in)
+  2. the app shows a 4-digit code; you type it into CarolSync's web page and click Allow (or Deny).
+                 CarolSync never shows the code, so only the app on your screen can be allowed.
+                 POST /api/pair/decide {"id", "allow", "code"}                                  (signed in)
   3. the app     POST /api/pair/poll {"id", "poll"}      -> {"status": "waiting" | "allowed" | "denied" |
                  "expired"}, plus "token" once, on the first poll after Allow                    (open)
 
 Only the app that made the request holds its poll secret, so only it can collect the token, and only
-after someone signed in to CarolSync allowed it. Requests expire after REQUEST_TTL_S; at most
-MAX_PENDING wait at once, and one client address may ask REQUESTS_PER_MIN times a minute.
+after someone signed in to CarolSync allowed it with the code it showed. MAX_CODE_TRIES wrong codes
+deny the request. Requests expire after REQUEST_TTL_S (Allow restarts that, so the app has time to
+collect its key); at most MAX_PENDING wait at once, one per client address (a new request replaces
+the old one), and one address may ask REQUESTS_PER_MIN times a minute.
 
 Device tokens are kept as SHA-256 hashes in devices.json next to config.yaml (mode 0600). A device
 token reaches only DEVICE_ROUTES (status, faces, sync): never the config editor, the log or pairing.
@@ -30,6 +33,7 @@ REQUEST_TTL_S = 300
 MAX_PENDING = 3
 REQUESTS_PER_MIN = 5
 MAX_DEVICES = 20
+MAX_CODE_TRIES = 3
 NAME_MAX = 60
 DEVICE_ROUTES = (("GET", "/status"), ("GET", "/metrics"), ("GET", "/api/faces"), ("GET", "/api/faces/layout"),
                  ("GET", "/api/sync"), ("PUT", "/api/sync"))
@@ -57,9 +61,10 @@ def clean_name(name):
 
 
 class Pairing:
-    def __init__(self, config_path, clock=time.monotonic, wall=time.time):
+    def __init__(self, config_path, clock=time.monotonic, wall=time.time, log=None):
         self.path = os.path.join(os.path.dirname(os.path.abspath(config_path)), "devices.json")
         self.clock, self.wall = clock, wall
+        self.log = log or (lambda m, **_: None)
         self._lock = threading.Lock()
         self._pending = {}                              # id -> request
         self._asks = collections.defaultdict(collections.deque)
@@ -105,7 +110,9 @@ class Pairing:
             if len(keep) == len(self._devices):
                 raise PairingError("No such connection.", status=404)
             self._save(keep)
+            gone = [d["name"] for d in self._devices if d["id"] == device_id]
             self._devices = keep
+            self.log(f"[pair] removed {gone[0]!r}")
 
     def check(self, token):
         """True when token belongs to a paired device."""
@@ -138,6 +145,8 @@ class Pairing:
             asks = self._asks[client]
             if len(asks) >= REQUESTS_PER_MIN:
                 raise PairingError("Too many connection requests; wait a minute.", status=429)
+            for rid in [r for r, q in self._pending.items() if q["from"] == client and q["status"] == "waiting"]:
+                del self._pending[rid]                    # one waiting request per address: the newest
             if sum(q["status"] == "waiting" for q in self._pending.values()) >= MAX_PENDING:
                 raise PairingError("CarolSync already has connection requests waiting. Allow or deny them "
                                    "in its web page, or wait a few minutes.", status=429)
@@ -148,19 +157,20 @@ class Pairing:
             code = next(c for c in iter(lambda: f"{secrets.randbelow(10000):04d}", None) if c not in used)
             rid, poll = secrets.token_hex(8), secrets.token_urlsafe(24)
             self._pending[rid] = {"id": rid, "poll": poll, "code": code, "name": clean_name(name), "from": client,
-                                  "at": now, "status": "waiting", "token": None}
+                                  "at": now, "status": "waiting", "token": None, "tries": 0}
+            self.log(f"[pair] {clean_name(name)!r} from {client} asks to connect")
             return {"id": rid, "poll": poll, "code": code, "expires_s": REQUEST_TTL_S}
 
     def pending(self):
-        """the requests waiting for a decision, for the web UI (never the poll secret)."""
+        """the requests waiting for a decision, for the web UI (never the code or the poll secret)."""
         with self._lock:
             self._expire()
             now = self.clock()
-            return [{"id": q["id"], "name": q["name"], "code": q["code"], "from": q["from"],
+            return [{"id": q["id"], "name": q["name"], "from": q["from"],
                      "expires_s": max(0, int(REQUEST_TTL_S - (now - q["at"])))}
                     for q in self._pending.values() if q["status"] == "waiting"]
 
-    def decide(self, rid, allow):
+    def decide(self, rid, allow, code=None):
         with self._lock:
             self._expire()
             q = self._pending.get(rid)
@@ -168,13 +178,26 @@ class Pairing:
                 raise PairingError("That request has expired or was already answered.", status=404)
             if not allow:
                 q["status"] = "denied"
+                self.log(f"[pair] denied {q['name']!r} from {q['from']}")
                 return {"ok": True}
+            if not isinstance(code, str) or not hmac.compare_digest(code.strip().encode(), q["code"].encode()):
+                q["tries"] += 1
+                if q["tries"] >= MAX_CODE_TRIES:
+                    q["status"] = "denied"
+                    self.log(f"[pair] denied {q['name']!r} from {q['from']}: wrong code {MAX_CODE_TRIES} times",
+                             level="warning")
+                    raise PairingError("Wrong code too many times; the request is denied. Press Connect in the "
+                                       "app again.", status=403)
+                raise PairingError("That isn't the code the app shows. Check it and try again.", status=403)
+            if len(self._devices) >= MAX_DEVICES:
+                raise PairingError("CarolSync has too many connections; remove one first.", status=409)
             token = secrets.token_urlsafe(32)
             device = {"id": secrets.token_hex(6), "name": q["name"], "hash": _digest(token),
                       "created": int(self.wall())}
             self._save(self._devices + [device])
             self._devices = self._devices + [device]
-            q["status"], q["token"] = "allowed", token
+            q["status"], q["token"], q["at"] = "allowed", token, self.clock()   # time to collect it
+            self.log(f"[pair] allowed {q['name']!r} from {q['from']}")
             return {"ok": True, "device": {"id": device["id"], "name": device["name"]}}
 
     def poll(self, rid, secret):

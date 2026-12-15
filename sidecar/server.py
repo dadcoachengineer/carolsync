@@ -353,9 +353,10 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
         async def pair_decide(request: Request):
             data = await pair_body(request)
             if data is None or not isinstance(data.get("id"), str) or not isinstance(data.get("allow"), bool):
-                return JSONResponse({"error": "send {\"id\": ..., \"allow\": true or false}"}, status_code=400)
+                return JSONResponse({"error": "send {\"id\": ..., \"allow\": true or false, \"code\": ...}"},
+                                    status_code=400)
             try:
-                return await run_in_threadpool(pairing.decide, data["id"], data["allow"])
+                return await run_in_threadpool(pairing.decide, data["id"], data["allow"], data.get("code"))
             except PairingError as e:
                 return pair_error(e)
 

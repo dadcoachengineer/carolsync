@@ -33,10 +33,10 @@ def test_allow_hands_the_token_over_once(tmp_path):
     p = make(tmp_path)
     r = p.request("FPP fpp-demo", "192.0.2.40")
     assert len(r["code"]) == 4 and r["code"].isdigit() and r["expires_s"] == pm.REQUEST_TTL_S
-    assert p.pending() == [{"id": r["id"], "name": "FPP fpp-demo", "code": r["code"], "from": "192.0.2.40",
-                            "expires_s": pm.REQUEST_TTL_S}]
+    assert p.pending() == [{"id": r["id"], "name": "FPP fpp-demo", "from": "192.0.2.40",
+                            "expires_s": pm.REQUEST_TTL_S}]                       # never the code
     assert p.poll(r["id"], r["poll"]) == {"status": "waiting", "code": r["code"]}
-    assert p.decide(r["id"], True)["device"]["name"] == "FPP fpp-demo"
+    assert p.decide(r["id"], True, r["code"])["device"]["name"] == "FPP fpp-demo"
     got = p.poll(r["id"], r["poll"])
     assert got["status"] == "allowed" and p.check(got["token"])
     assert p.poll(r["id"], r["poll"]) == {"status": "expired"}          # handed over once
@@ -46,7 +46,7 @@ def test_allow_hands_the_token_over_once(tmp_path):
 def test_only_the_poll_secret_collects_the_token(tmp_path):
     p = make(tmp_path)
     r = p.request("app", "192.0.2.40")
-    p.decide(r["id"], True)
+    p.decide(r["id"], True, r["code"])
     assert p.poll(r["id"], "guess") == {"status": "expired"}
     assert p.poll(r["id"], None) == {"status": "expired"} and p.poll(None, r["poll"]) == {"status": "expired"}
     assert p.poll(r["id"], r["poll"])["status"] == "allowed"
@@ -61,7 +61,7 @@ def test_deny_and_expiry(tmp_path):
     clock.t += pm.REQUEST_TTL_S + 1
     assert p.pending() == [] and p.poll(b["id"], b["poll"]) == {"status": "expired"}
     with pytest.raises(pm.PairingError) as e:
-        p.decide(b["id"], True)
+        p.decide(b["id"], True, b["code"])
     assert e.value.status == 404
 
 
@@ -83,6 +83,54 @@ def test_requests_are_limited(tmp_path):
     p.request("x", "192.0.2.7")
 
 
+def test_allow_needs_the_code_the_app_shows(tmp_path):
+    p = make(tmp_path)
+    r = p.request("FPP", "192.0.2.40")
+    wrong = "0000" if r["code"] != "0000" else "1111"
+    for _ in range(pm.MAX_CODE_TRIES - 1):
+        with pytest.raises(pm.PairingError, match="isn't the code"):
+            p.decide(r["id"], True, wrong)
+    with pytest.raises(pm.PairingError, match="too many times"):
+        p.decide(r["id"], True, None)
+    assert p.poll(r["id"], r["poll"]) == {"status": "denied"} and p.devices() == []
+
+
+def test_one_waiting_request_per_address(tmp_path):
+    p = make(tmp_path)
+    old = p.request("a", "192.0.2.40")
+    new = p.request("b", "192.0.2.40")
+    assert [q["id"] for q in p.pending()] == [new["id"]] and p.poll(old["id"], old["poll"])["status"] == "expired"
+
+
+def test_allow_gives_the_app_time_to_collect(tmp_path):
+    clock = Clock()
+    p = make(tmp_path, clock)
+    r = p.request("FPP", "192.0.2.40")
+    clock.t += pm.REQUEST_TTL_S - 1
+    p.decide(r["id"], True, r["code"])
+    clock.t += pm.REQUEST_TTL_S - 1
+    assert p.poll(r["id"], r["poll"])["status"] == "allowed"
+
+
+def test_allow_respects_the_device_limit(tmp_path, monkeypatch):
+    p = make(tmp_path)
+    r = p.request("FPP", "192.0.2.40")
+    monkeypatch.setattr(pm, "MAX_DEVICES", 0)
+    with pytest.raises(pm.PairingError) as e:
+        p.decide(r["id"], True, r["code"])
+    assert e.value.status == 409
+
+
+def test_pairing_is_logged_without_keys(tmp_path):
+    seen = []
+    p = pm.Pairing(str(tmp_path / "config.yaml"), clock=Clock(), log=lambda m, **k: seen.append(m))
+    r = p.request("FPP", "192.0.2.40")
+    p.decide(r["id"], True, r["code"])
+    token = p.poll(r["id"], r["poll"])["token"]
+    p.remove(p.devices()[0]["id"])
+    assert len(seen) == 3 and all(token not in m and r["poll"] not in m and r["code"] not in m for m in seen)
+
+
 def test_codes_are_unique_among_waiting_requests(tmp_path):
     p = make(tmp_path)
     codes = {p.request(f"a{i}", f"192.0.2.{i}")["code"] for i in range(pm.MAX_PENDING)}
@@ -100,7 +148,7 @@ def test_names_are_cleaned(given, shown):
 def test_devices_persist_as_hashes_and_can_be_removed(tmp_path):
     p = make(tmp_path)
     r = p.request("FPP", "192.0.2.40")
-    p.decide(r["id"], True)
+    p.decide(r["id"], True, r["code"])
     token = p.poll(r["id"], r["poll"])["token"]
     path = tmp_path / "devices.json"
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600 and token not in path.read_text()
@@ -116,7 +164,7 @@ def test_allow_explains_an_unwritable_folder(tmp_path):
     p = make(tmp_path / "missing")
     r = p.request("FPP", "192.0.2.40")
     with pytest.raises(pm.PairingError) as e:
-        p.decide(r["id"], True)
+        p.decide(r["id"], True, r["code"])
     assert e.value.status == 500 and "can't save connections" in str(e.value)
     assert p.pending()[0]["id"] == r["id"]                               # still waiting: nothing changed
 
@@ -145,8 +193,10 @@ def test_pairing_over_http(tmp_path):
     assert c.post("/api/pair/poll", json={"id": req["id"], "poll": req["poll"]}).json()["status"] == "waiting"
     assert c.get("/api/pair").status_code == 401                                   # the list needs sign-in
     assert c.post("/api/pair/decide", json={"id": req["id"], "allow": True}).status_code == 401
-    assert c.get("/api/pair", headers=me).json()["pending"][0]["code"] == req["code"]
-    assert c.post("/api/pair/decide", json={"id": req["id"], "allow": True}, headers=me).json()["ok"] is True
+    assert "code" not in c.get("/api/pair", headers=me).json()["pending"][0]
+    assert c.post("/api/pair/decide", json={"id": req["id"], "allow": True, "code": "x"}, headers=me).status_code == 403
+    assert c.post("/api/pair/decide", json={"id": req["id"], "allow": True, "code": req["code"]},
+                  headers=me).json()["ok"] is True
     device = c.post("/api/pair/poll", json={"id": req["id"], "poll": req["poll"]}).json()["token"]
     dev = {"Authorization": f"Bearer {device}"}
     assert c.get("/status", headers=dev).status_code == 200
