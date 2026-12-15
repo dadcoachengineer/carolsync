@@ -37,8 +37,11 @@ one Demucs dependency ([cpu-only.md](cpu-only.md)).
   the config folder only when uid 10001 may write it. A new install gets that from `install.sh`; an
   existing one stays check-only until you run `sudo chown -R 10001 config`
   ([web-ui.md](web-ui.md#saving)).
-- **Connections card.** Change the radio station or FPP with Test, Save and Restart now.
-- **The FPP plugin and Home Assistant.** Both reach CarolSync over the network, so they need
+- **Connections card.** Change the radio station, FPP or Home Assistant with Test, Save and Restart now.
+- **Home Assistant over MQTT.** With an MQTT broker, CarolSync appears in Home Assistant as a device
+  ([home-assistant.md](home-assistant.md)). Rebuild the image (`docker compose up -d --build`): it
+  adds `paho-mqtt`.
+- **The FPP plugin and Home Assistant's REST sensor.** Both reach CarolSync over the network, so they need
   `server.host` on a LAN address (or `0.0.0.0`) and an access code (`CAROLSYNC_TOKEN`). Then see
   the [plugin](https://github.com/dadcoachengineer/fpp-plugin-carolsync) and
   [home-assistant.md](home-assistant.md).

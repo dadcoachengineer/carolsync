@@ -162,7 +162,8 @@ PyTorch, `analysis.mode: midside`).
 - **In FPP:** the [CarolSync FPP plugin](https://github.com/dadcoachengineer/fpp-plugin-carolsync)
   shows the same status, each prop and the sync control inside FPP. To connect it, press Connect in
   FPP's Content Setup > CarolSync, then type the code it shows into CarolSync's web UI and press Allow.
-- **Home Assistant:** the song, whether the faces are on and how well they keep time, as sensors.
+- **Home Assistant:** CarolSync appears as a device over MQTT (the song, whether the faces sing, how
+  well they keep time, the face offset, a Restart button), set up on the Connections card.
   [docs/home-assistant.md](docs/home-assistant.md)
 - **Monitoring:** the stats line, JSON logs, `/healthz`, `/status` and Prometheus `/metrics`.
   [docs/monitoring.md](docs/monitoring.md)

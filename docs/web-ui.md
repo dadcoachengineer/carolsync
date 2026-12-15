@@ -149,13 +149,15 @@ needs no password.
 
 ## Connections
 
-The Connections card shows the radio station CarolSync listens to and the FPP it sends the faces to,
-each with how it is doing right now. Choose one to change it, Radarr style:
+The Connections card shows the radio station CarolSync listens to, the FPP it sends the faces to,
+and Home Assistant, each with how it is doing right now. Choose one to change it, Radarr style:
 
 - **Test** checks the new value without saving it. For the radio station it listens for a few
   seconds and shows the station's name and song. For FPP it reads FPP's name and version, and lists
   any of your props it has no overlay model for, and any playlist the faces wait for that it
-  doesn't have. **Find FPP** looks for FPP on this network, as the setup wizard does.
+  doesn't have. **Find FPP** looks for FPP on this network, as the setup wizard does. For Home
+  Assistant it signs in to the MQTT broker with the user name and password
+  ([home-assistant.md](home-assistant.md)).
 - **Save** tests first. If the test fails or finds something missing, it says what and offers
   **Save anyway**, for an FPP that is off for now or props you are about to add.
 - Saving changes that one line of `config.yaml` (comments and the rest of the file stay as they
@@ -163,7 +165,10 @@ each with how it is doing right now. Choose one to change it, Radarr style:
   if the file changed since the page read it. It needs the same write access (see Saving above).
   A `config.yaml` that writes the value some other way (on one line with its section, as a
   multi-line value) is left alone: the page says to use the config editor.
-- Both settings take effect at the next start. **Restart now** stops CarolSync the way `docker
+- Home Assistant saves the broker's address and user name in `config.yaml` (adding an `mqtt`
+  section if there is none) and the password in `mqtt_password` next to it, never in `config.yaml`.
+  Leave the password empty to keep the saved one; leave the address empty to turn it off.
+- Every setting here takes effect at the next start. **Restart now** stops CarolSync the way `docker
   compose stop` does (the overlays are cleared), then starts it again in the same container. The
   faces pause for a few seconds and the page reconnects by itself. Until then the tile shows the
   value in use and the saved one. If `config.yaml` has errors (a hand edit, say), it refuses and
@@ -187,9 +192,10 @@ config editor, the log or connections. Keys are kept as hashes in `devices.json`
 expire after 5 minutes; at most 3 wait at once, one per address. Requests, answers and removals are
 logged (`[pair]`), without keys.
 
-An app that can't ask, such as Home Assistant, gets a key from **Add key** at the bottom of the
-card: type its name, and the key is shown once. It is the same kind of key as an allowed app's.
-[home-assistant.md](home-assistant.md) shows Home Assistant's setup.
+An app that can't ask, such as Home Assistant's REST sensor, gets a key from **Add key** at the
+bottom of the card: type its name, and the key is shown once. It is the same kind of key as an
+allowed app's. For Home Assistant, MQTT on the Connections card is simpler
+([home-assistant.md](home-assistant.md)).
 
 ## API
 
@@ -206,8 +212,8 @@ a token is set). Writes must be `Content-Type: application/json`.
 | `GET /api/config` | `config.yaml` as text (password masked), its `hash`, and whether saving is possible |
 | `POST /api/config/check` | `{"text": ...}`: the check result, with `live` and `restart` lists |
 | `PUT /api/config` | `{"text": ..., "base": <hash>}`: save. 409 if the file changed, 403 if read-only, 422 with the problems if it has errors |
-| `GET /api/connections` | The radio station and FPP address: saved `value`, the `running` one, and `restart` when they differ; the `hash` to save with |
-| `POST /api/connections/test` | `{"name": "stream" or "fpp", "value"}`: test it without saving |
+| `GET /api/connections` | The radio station, FPP and MQTT broker addresses: saved `value`, the `running` one, and `restart` when they differ (mqtt also: `username`, `password_saved`, `password_from_env`); the `hash` to save with |
+| `POST /api/connections/test` | `{"name": "stream", "fpp" or "mqtt", "value"}` (mqtt also takes `username`, `password`): test it without saving |
 | `POST /api/connections/fpp/find` | FPP systems answering on this network: `{"found": [{"host", "name", "version"}]}` |
 | `PUT /api/connections` | `{"name", "value", "base": <hash>}`: change that one value. 409 if the file changed or the value isn't on a line the page can change, 422 with the problems if the result has errors |
 | `POST /api/restart` | Restart the sidecar cleanly, to use settings that need it. 409 with the reason if `config.yaml` would not load |

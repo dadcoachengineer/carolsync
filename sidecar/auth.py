@@ -113,19 +113,23 @@ def load_token(env, config_path):
     return t or None
 
 
-def save_token(config_path, token):
-    """write the token file, readable by its owner only, in one step."""
-    path = token_path(config_path)
+def write_private(path, text):
+    """write one line to path, readable by its owner only, in one step."""
     tmp = f"{path}.{os.getpid()}.tmp"
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         os.fchmod(fd, 0o600)                         # a leftover temp file keeps its old mode otherwise
         with os.fdopen(fd, "w") as fh:
-            fh.write(token + "\n")
+            fh.write(text + "\n")
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+
+def save_token(config_path, token):
+    """write the token file, readable by its owner only, in one step."""
+    write_private(token_path(config_path), token)
 
 
 SETUP_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"      # no 0/O, 1/I/L: easy to read off a screen

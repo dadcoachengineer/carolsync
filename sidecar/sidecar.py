@@ -337,6 +337,28 @@ def start_server(cfg, tel, sync=None, editor=None, restart=None):
     return None
 
 
+def start_mqtt(cfg, tel, sync=None, restart=None):
+    """the Home Assistant bridge (ha_mqtt.py), or None when mqtt.host is empty or paho-mqtt is missing."""
+    m = cfg.get("mqtt") or {}
+    if not m.get("host"):
+        return None
+    try:
+        import ha_mqtt
+    except ImportError as e:
+        log(f"[mqtt] Home Assistant unavailable ({e}); the faces keep running without it", level="error")
+        return None
+    password = ha_mqtt.load_password(os.environ, cfgmod.config_path())
+    logs.redact(password)
+    try:
+        bridge = ha_mqtt.Bridge(m, password, tel.snapshot, sync=sync, restart=restart, log=log)
+        bridge.start()
+    except ImportError as e:                          # paho-mqtt missing from a custom image
+        log(f"[mqtt] Home Assistant unavailable ({e}); the faces keep running without it", level="error")
+        return None
+    tel.mqtt = bridge
+    return bridge
+
+
 def run_setup(path):
     """first run, no config.yaml: serve the setup wizard (setup_wizard.py) until it saves one, then
     start again as a normal run. Returns only if the wizard could not be served."""
@@ -479,6 +501,7 @@ def main():
                             sig=cfg_sig)
     editor = ConfigEditor(cfgmod.config_path(), running=lambda: watcher.running, log=log)
     http = start_server(cfg, tel, control, editor, restart=request_restart)
+    bridge = start_mqtt(cfg, tel, control, restart=request_restart)
     threading.Thread(target=watcher.run, args=(stop,), name="config-watch", daemon=True).start()
     try:
         while RUN:
@@ -530,6 +553,8 @@ def main():
                 next_report = time.monotonic() + 60
     finally:
         stop.set()
+        if bridge:
+            bridge.stop()                             # Home Assistant shows it offline at once
         if http:
             http.stop()
         if reader:

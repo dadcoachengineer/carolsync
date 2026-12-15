@@ -448,6 +448,7 @@ function render(msg) {
   if (msg.sync) showSync(msg.sync);
   if (msg.pairing) renderPairing(msg.pairing);
   conn.health = msg.health;
+  conn.snap = s;
   connHealth();
 }
 
@@ -559,8 +560,15 @@ const CONN = {
     help: "The Falcon Player that runs your show. CarolSync sends the faces to its overlay models and opens the faces while your CarolSync playlist plays.",
     check: "fpp",
   },
+  mqtt: {
+    title: "Home Assistant", label: "MQTT broker address", placeholder: "homeassistant.local",
+    help: "CarolSync shows up in Home Assistant as a device, with no integration to install: running, faces singing, "
+      + "now playing, on time, the face offset and a Restart button. Use the MQTT broker Home Assistant uses, such as "
+      + "its Mosquitto add-on, with :port if it isn't 1883. Leave the address empty to turn it off.",
+    check: "mqtt",
+  },
 };
-const conn = { data: null, health: null, tiles: null, open: null, force: false, restarting: false };
+const conn = { data: null, health: null, snap: null, tiles: null, open: null, force: false, restarting: false };
 
 async function connCall(method, url, body) {
   const r = await fetch(url, {
@@ -572,7 +580,7 @@ async function connCall(method, url, body) {
 }
 
 function shownValue(name, v) {
-  if (!v) return "not set";
+  if (!v) return name === "mqtt" ? "Off" : "not set";
   if (name !== "stream") return v;
   try { const u = new URL(v); return u.host + u.pathname; } catch (_) { return v; }   // never shows a user:password@
 }
@@ -584,7 +592,7 @@ function renderConnections() {          // rebuilt only when the settings change
   if (!d) return;
   $("conn-card").hidden = false;
   conn.tiles = {};
-  $("conn-tiles").replaceChildren(...Object.entries(CONN).map(([name, c]) => {
+  $("conn-tiles").replaceChildren(...Object.entries(CONN).filter(([name]) => d[name]).map(([name, c]) => {
     const it = d[name];
     const tile = el("button", null, "conn-tile");
     tile.type = "button";
@@ -597,15 +605,24 @@ function renderConnections() {          // rebuilt only when the settings change
     conn.tiles[name] = { tile, status, waiting: it.restart };
     return tile;
   }));
-  const waiting = d.stream.restart || d.fpp.restart;
+  const waiting = d.stream.restart || d.fpp.restart || (d.mqtt && d.mqtt.restart);
   $("conn-restart").hidden = !waiting;
   if (waiting && !conn.restarting) { $("conn-restart-text").textContent = RESTART_TEXT; $("conn-restart-btn").disabled = false; }
   connHealth();
 }
 
+function mqttStatus(t) {
+  const m = conn.snap && conn.snap.mqtt, set = conn.data && conn.data.mqtt && conn.data.mqtt.value;
+  if (t.waiting) return;
+  t.tile.className = "conn-tile" + (!m ? "" : m.connected ? " ok" : " bad");
+  t.status.textContent = !set ? "Not set up" : !m ? "Not running" : m.connected ? "Connected; CarolSync is in Home Assistant"
+    : (m.error || "Connecting...");
+}
+
 function connHealth() {
   if (!conn.tiles || !conn.health) return;
   for (const [name, t] of Object.entries(conn.tiles)) {
+    if (name === "mqtt") { mqttStatus(t); continue; }
     const check = conn.health.checks[CONN[name].check];
     if (!check) continue;
     t.tile.className = "conn-tile" + (t.waiting ? "" : check.ok ? " ok" : " bad");
@@ -627,7 +644,14 @@ async function connLoad() {
 function connSay(...nodes) { $("conn-result").replaceChildren(...nodes); }
 
 function connButtons(busy) {
-  ["conn-test", "conn-save", "conn-find", "conn-value"].forEach((id) => { $(id).disabled = busy; });
+  ["conn-test", "conn-save", "conn-find", "conn-value", "conn-user"].forEach((id) => { $(id).disabled = busy; });
+  $("conn-pass").disabled = busy || !!(conn.data && conn.data.mqtt && conn.data.mqtt.password_from_env);
+}
+
+function connBody(name) {
+  const body = { name, value: $("conn-value").value };
+  if (name === "mqtt") { body.username = $("conn-user").value; body.password = $("conn-pass").value; }
+  return body;
 }
 
 function connOpen(name) {
@@ -639,6 +663,14 @@ function connOpen(name) {
   $("conn-value").value = it.value || "";
   $("conn-value").placeholder = c.placeholder;
   $("conn-find").hidden = name !== "fpp";
+  $("conn-mqtt").hidden = name !== "mqtt";
+  if (name === "mqtt") {
+    $("conn-user").value = it.username || "";
+    $("conn-pass").value = "";
+    $("conn-pass").placeholder = it.password_saved ? "Saved; leave empty to keep it" : "";
+    $("conn-pass-help").textContent = it.password_from_env ? "The password is MQTT_PASSWORD in .env; change it there."
+      : "Kept in the mqtt_password file in CarolSync's config folder, not in config.yaml.";
+  }
   $("conn-found").hidden = true;
   $("conn-found").replaceChildren();
   $("conn-save").hidden = !conn.data.writable;
@@ -654,6 +686,7 @@ function connOpen(name) {
 
 function testResult(name, r) {
   if (!r.ok) return [el("p", r.error, "err")];
+  if (name === "mqtt") return [el("p", `Connected to ${r.broker}: the broker takes this user name and password.`, "ok")];
   if (name === "stream") {
     const what = [r.name, r.title ? `Now playing: ${r.title}` : null].filter(Boolean).join(". ");
     return [el("p", `Works${what ? `: ${what}` : ""}.`, "ok")];
@@ -666,8 +699,9 @@ function testResult(name, r) {
 
 async function connTest() {
   const name = conn.open;
-  connSay(el("p", name === "stream" ? "Listening to the stream..." : "Asking FPP...", "muted"));
-  const { status, body } = await connCall("POST", "/api/connections/test", { name, value: $("conn-value").value });
+  connSay(el("p", name === "stream" ? "Listening to the stream..." : name === "mqtt" ? "Connecting to the broker..."
+    : "Asking FPP...", "muted"));
+  const { status, body } = await connCall("POST", "/api/connections/test", connBody(name));
   if (status !== 200) { connSay(el("p", body.error || `failed (${status})`, "err")); return null; }
   connSay(...testResult(name, body));
   return body;
@@ -677,7 +711,8 @@ async function connSave() {
   const name = conn.open;
   connButtons(true);
   try {
-    if (!conn.force) {
+    const turningOff = name === "mqtt" && !$("conn-value").value.trim();
+    if (!conn.force && !turningOff) {
       const t = await connTest();
       if (!t || conn.open !== name) return;
       const warned = t.ok && name === "fpp" && (t.missing_props.length || t.missing_playlists.length);
@@ -689,7 +724,7 @@ async function connSave() {
         return;
       }
     }
-    const { status, body } = await connCall("PUT", "/api/connections", { name, value: $("conn-value").value, base: conn.data.hash });
+    const { status, body } = await connCall("PUT", "/api/connections", Object.assign(connBody(name), { base: conn.data.hash }));
     if (conn.open !== name) { await connLoad(); return; }      // closed meanwhile: the tiles still show it
     if (status === 200 && body.saved) {
       connSay(el("p", "Saved. CarolSync uses it after a restart; the faces pause for a few seconds.", "ok"));
@@ -730,7 +765,8 @@ function bannerSay(msg, cls) {
 
 function wireConnections() {
   $("conn-form").addEventListener("submit", (ev) => { ev.preventDefault(); if (!$("conn-save").hidden) connSave(); });
-  $("conn-value").addEventListener("input", () => { conn.force = false; $("conn-save").textContent = "Save"; });
+  ["conn-value", "conn-user", "conn-pass"].forEach((id) =>
+    $(id).addEventListener("input", () => { conn.force = false; $("conn-save").textContent = "Save"; }));
   $("conn-test").addEventListener("click", async () => {
     connButtons(true);
     try { await connTest(); } catch (e) { if (e.message !== "signed out") connSay(el("p", "No connection to the sidecar.", "err")); }

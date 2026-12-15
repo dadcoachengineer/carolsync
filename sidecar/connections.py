@@ -7,12 +7,21 @@ fpp_info); test_fpp also names the props and playlists this config uses that the
 save() changes that one value in config.yaml's text, so comments and layout stay, then saves through
 the config editor: the same checks, conflict guard (base hash), backup and atomic write. Both
 settings take effect at the next start; the page then offers the sidecar's own restart (sidecar.py).
+
+Home Assistant (MQTT) works the same way with three values: the broker's address (mqtt.host and
+mqtt.port), its user name (mqtt.username), and a password kept out of config.yaml, in the
+mqtt_password file next to it (MQTT_PASSWORD in .env wins). An empty address turns it off. A config
+without an mqtt section gets one added at the end.
 """
 import json
+import os
 import re
+import time
 
 import yaml
 
+import auth
+import ha_mqtt
 import setup_wizard
 from config_editor import EditorError, digest
 
@@ -28,6 +37,10 @@ class ConnectionsError(Exception):
     def __init__(self, message, status=400):
         super().__init__(message)
         self.status = status
+
+
+class MissingKey(ConnectionsError):
+    """the section is there, as a block, but has no line for this key."""
 
 
 def set_value(text, section, key, value):
@@ -56,7 +69,40 @@ def set_value(text, section, key, value):
         if m:
             lines[j] = m.group("lead") + json.dumps(value, ensure_ascii=False) + (m.group("tail") or "") + lines[j][len(body):]
             return "".join(lines)
-    raise ConnectionsError(f"config.yaml has no {section}.{key} line this page can change. {HAND_EDIT}", 409)
+    raise MissingKey(f"config.yaml has no {section}.{key} line this page can change. {HAND_EDIT}", 409)
+
+
+def upsert(text, section, key, value):
+    """set_value, adding the key under its section, or the section at the end, when it isn't there."""
+    lines = text.splitlines(keepends=True)
+    if not any((m := _TOP.match(ln.rstrip("\r\n"))) and m.group("key") == section for ln in lines):
+        body = text if not text or text.endswith("\n") else text + "\n"
+        return f"{body}\n{section}:\n  {key}: {json.dumps(value, ensure_ascii=False)}\n"
+    try:
+        return set_value(text, section, key, value)
+    except MissingKey:
+        pass
+    start = next(i for i, ln in enumerate(lines) if (m := _TOP.match(ln.rstrip("\r\n"))) and m.group("key") == section)
+    indent, end = None, start + 1                     # end: after the section's last indented line
+    for j in range(start + 1, len(lines)):
+        body = lines[j].rstrip("\r\n")
+        if not body.strip():
+            continue
+        if body[0] not in " \t":
+            break                                      # the next top-level key or comment
+        if indent is None and not body.lstrip().startswith("#"):
+            indent = body[:len(body) - len(body.lstrip(" \t"))]
+        end = j + 1
+    eol = "\r\n" if lines[start].endswith("\r\n") else "\n"
+    lines = [ln if ln.endswith(("\n", "\r")) else ln + eol for ln in lines[:end]] + lines[end:]
+    new = f"{indent or '  '}{key}: {json.dumps(value, ensure_ascii=False)}{eol}"
+    return "".join(lines[:end]) + new + "".join(lines[end:])
+
+
+def _mqtt_address(d):
+    m = (d or {}).get("mqtt")
+    m = m if isinstance(m, dict) else {}
+    return ha_mqtt.join_address(m.get("host") or "", m.get("port"))
 
 
 def _get(d, section, key):
@@ -66,10 +112,12 @@ def _get(d, section, key):
 
 class Connections:
     def __init__(self, editor, find=setup_wizard.find_fpp, info=setup_wizard.fpp_info,
-                 probe=setup_wizard.probe_stream, log=None):
+                 probe=setup_wizard.probe_stream, log=None, env=os.environ, mqtt_test=ha_mqtt.test_connection):
         """editor: the ConfigEditor (its path, running config, writable check and save)."""
         self.editor, self.find_fpp, self.fpp_info, self.probe = editor, find, info, probe
         self.log = log or (lambda m, **k: None)
+        self.env, self.mqtt_test = env, mqtt_test
+        self.started = time.time()                    # a password saved after this isn't in use yet
 
     def _disk(self):
         try:
@@ -92,7 +140,96 @@ class Connections:
             saved, used = _get(data, section, key), _get(running, section, key)
             out[name] = {"value": saved, "running": used, "restart": saved is not None and saved != used}
         out["fpp"]["props"] = [o.get("name") for o in (_get(data, "fpp", "overlays") or []) if isinstance(o, dict)]
+        saved = _mqtt_address(data) if isinstance(data.get("mqtt"), dict) else None
+        used = _mqtt_address(running)
+        user = _get(data, "mqtt", "username") or ""
+        pw_file = ha_mqtt.password_path(self.editor.path)
+        try:
+            pw_new = os.stat(pw_file).st_mtime > self.started and not (self.env.get("MQTT_PASSWORD") or "").strip()
+        except OSError:
+            pw_new = False
+        out["mqtt"] = {"value": saved, "running": used, "username": user,
+                       "restart": saved is not None and (saved != used or pw_new
+                                                         or user != (_get(running, "mqtt", "username") or "")),
+                       "password_saved": os.path.exists(ha_mqtt.password_path(self.editor.path)),
+                       "password_from_env": bool((self.env.get("MQTT_PASSWORD") or "").strip())}
         return out
+
+    def _mqtt_password(self, typed, host, port, data):
+        """the password to use: the one typed, else MQTT_PASSWORD or the saved one, but those only for
+        the broker they belong to, never sent to some other address."""
+        if typed:
+            return typed
+        saved = data.get("mqtt") if isinstance(data.get("mqtt"), dict) else {}
+        if (saved.get("host") or "") != host or (saved.get("port") or 1883) != port:
+            return None
+        return ha_mqtt.load_password(self.env, self.editor.path)
+
+    def test_mqtt(self, address, username="", password=""):
+        if not (address or "").strip():
+            return {"ok": False, "error": "Type the broker's address to test it."}
+        try:
+            host, port = ha_mqtt.split_address(address)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        _, data = self._disk()
+        tls = bool(_get(data, "mqtt", "tls"))
+        try:
+            r = self.mqtt_test(host, port, (username or "").strip(), self._mqtt_password(password, host, port, data),
+                               tls=tls)
+        except ImportError:
+            return {"ok": False, "error": "This CarolSync image has no MQTT support (paho-mqtt). Rebuild it: "
+                                          "docker compose up -d --build."}
+        return dict(r, broker=ha_mqtt.join_address(host, port))
+
+    def save_mqtt(self, address, username, password, base):
+        """mqtt.host, mqtt.port and mqtt.username in config.yaml; a typed password in mqtt_password."""
+        if not all(isinstance(v, str) for v in (address, username, password, base)):
+            raise ConnectionsError('expected {"value": ..., "username": ..., "password": ..., "base": ...}')
+        address, username = address.strip(), username.strip()
+        if address:
+            try:
+                host, port = ha_mqtt.split_address(address)
+            except ValueError as e:
+                raise ConnectionsError(str(e)) from None
+        else:
+            host, port = "", 1883
+        if password and (self.env.get("MQTT_PASSWORD") or "").strip():
+            raise ConnectionsError("The password is MQTT_PASSWORD in .env: change it there, then restart CarolSync.", 409)
+        if len(username) > 200 or len(password) > 500:
+            raise ConnectionsError("That user name or password is too long.")
+        text, data = self._disk()
+        want = {"host": host, "port": port, "username": username}
+        new = text
+        for key, value in want.items():
+            new = upsert(new, "mqtt", key, value)
+        try:
+            check = yaml.safe_load(new)
+        except yaml.YAMLError:
+            check = None
+        before = data.get("mqtt") if isinstance(data.get("mqtt"), dict) else {}
+        if not isinstance(check, dict) or not isinstance(check.get("mqtt"), dict) or \
+                {k: check["mqtt"].get(k) for k in want} != want or \
+                {k: v for k, v in check.items() if k != "mqtt"} != {k: v for k, v in data.items() if k != "mqtt"} or \
+                {k: v for k, v in check["mqtt"].items() if k not in want} != \
+                {k: v for k, v in before.items() if k not in want}:
+            raise ConnectionsError(f"This page couldn't change only the mqtt settings. {HAND_EDIT}", 409)
+        try:
+            result = self.editor.save(new, base)      # unchanged text too: it still checks base and access
+        except EditorError as e:
+            raise ConnectionsError(str(e), e.status) from None
+        if password and result.get("ok"):
+            try:
+                auth.write_private(ha_mqtt.password_path(self.editor.path), password)
+            except OSError as e:
+                raise ConnectionsError(f"CarolSync couldn't save the password ({e.strerror or e})"
+                                       + ("; the address and user name were saved." if result.get("saved") else "."),
+                                       500) from None
+            result = dict(result, saved=True)         # a new password is a change to apply too
+        if result.get("saved"):
+            self.log("[config] Home Assistant (MQTT) " + ("changed" if host else "turned off")
+                     + " on the Connections card; it applies at the next restart")
+        return result
 
     def test_stream(self, url):
         return self.probe(url)

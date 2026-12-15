@@ -48,7 +48,7 @@ class SyncControl:
                 self.config_ms = int(round(new["sync"]["face_offset_ms"]))
                 self.source = "config"
 
-    def from_web(self, value):
+    def from_web(self, value, source="the web UI"):
         """set the running offset from the web UI. ValueError (shown to the user) if out of range."""
         if isinstance(value, bool) or not isinstance(value, (int, float)) or \
                 (isinstance(value, float) and not math.isfinite(value)):
@@ -61,7 +61,7 @@ class SyncControl:
             self.sync["face_offset"] = ms / 1000.0
             config_ms = self.config_ms
             self.source = "config" if ms == config_ms else "web"      # set back to the file's value
-        self.log(f"[sync] face_offset_ms {old} -> {ms} from the web UI (config.yaml says {config_ms}; "
+        self.log(f"[sync] face_offset_ms {old} -> {ms} from {source} (config.yaml says {config_ms}; "
                  "a restart goes back to it)")
         if not self.budget_ok(ms):
             self.log("[sync] WARNING: delay_ms + face_offset_ms is below separator latency; faces will lag. "

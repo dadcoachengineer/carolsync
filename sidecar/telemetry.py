@@ -39,6 +39,7 @@ class Telemetry:
         self.title, self.title_since = None, None
         self.plan, self.director = {}, {}
         self.analyzer = self.faces = self.clock = None
+        self.mqtt = None                              # ha_mqtt.Bridge, when Home Assistant is set up
 
     # ---- writers ----
     def count(self, key, n=1):
@@ -121,6 +122,7 @@ class Telemetry:
             snap["gate"] = {"open": f.gate.open, "enabled": f.gate.enabled, "playlists": sorted(f.gate.allow)}
         snap["props"] = self._props(plan)
         snap["voices"] = self._voices()
+        snap["mqtt"] = self.mqtt.status() if self.mqtt is not None else None
         return snap
 
     def faces_view(self):
