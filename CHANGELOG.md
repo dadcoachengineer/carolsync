@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-14): web UI
+
+Pipeline, sync and face rendering are unchanged. Upgrading from 0.2.0: [docs/upgrading.md](docs/upgrading.md).
 
 ### Added
 
@@ -27,7 +29,7 @@
   Icecast password is masked and never leaves the server.
 - Log tail in the web UI and `GET /api/logs`: the last 500 log lines, live over `/events`, with
   level, tag and text filters and pause. Icecast passwords and the token are masked (also
-  URL-encoded) before a line is kept; stderr and `docker compose logs` are unchanged.
+  URL-encoded) before a line is kept.
 - [docs/web-ui.md](docs/web-ui.md): opening the UI, each card, the sync slider, the editor and how
   to let it save, and the API.
 
