@@ -152,3 +152,9 @@ h2 .tip { margin-left: .3rem; vertical-align: 1px; }
   background: #0b0f13; border: 1px solid var(--line); color: var(--text); font-size: .82rem; line-height: 1.4;
   box-shadow: 0 4px 16px rgb(0 0 0 / .4); pointer-events: none; }
 .tip-bubble[hidden] { display: none; }
+.pair-ask { border: 1px solid var(--accent); }
+.pair-ask .row { justify-content: flex-end; }
+.pair-ask p { flex: 1 1 18rem; margin: 0; }
+.pair-code { font: 600 1.1rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .08em; color: var(--accent); }
+.devices { list-style: none; padding: 0; margin: 0 0 .6rem; display: grid; gap: .4rem; }
+.devices .name { flex: 1 1 10rem; font-weight: 600; overflow-wrap: anywhere; }

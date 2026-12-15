@@ -33,6 +33,7 @@ import asyncio
 import json
 import math
 import os
+import socket
 import threading
 import time
 
@@ -43,6 +44,8 @@ from starlette.concurrency import run_in_threadpool
 
 import auth
 import setup_wizard
+from pairing import DEVICE_ROUTES, PairingError
+from version import __version__
 from config_editor import MAX_BYTES, EditorError
 
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
@@ -57,6 +60,7 @@ SECURITY_HEADERS = {
 }
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
+HOSTNAME = socket.gethostname()                   # names this CarolSync in the FPP plugin's list
 
 
 def health(snap, stale_s=5.0):
@@ -148,17 +152,22 @@ def _esc(v):
 
 
 def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, faces_interval_s=0.1, sync=None,
-             editor=None, tail=None, layout=None):
+             editor=None, tail=None, layout=None, pairing=None):
     """snapshot: callable returning a Telemetry snapshot dict. token: CAROLSYNC_TOKEN or None (see auth.py).
     faces: optional callable returning Telemetry.faces_view(), streamed for the face preview.
     sync: optional SyncControl, for the sync slider (/api/sync).
     editor: optional ConfigEditor, for the config editor (/api/config).
     tail: optional logs.Tail, for the log tail (/api/logs and "log" events).
-    layout: optional callable returning Telemetry.faces_layout(), for /api/faces/layout."""
+    layout: optional callable returning Telemetry.faces_layout(), for /api/faces/layout.
+    pairing: optional pairing.Pairing, for /api/pair/* (connecting the FPP plugin)."""
     app = FastAPI(title="CarolSync", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.stopping = threading.Event()
     app.state.streams = 0
-    auth.install(app, auth.Guard(token))
+    if pairing is not None:
+        auth.install(app, auth.Guard(token, device=pairing.check, device_routes=DEVICE_ROUTES,
+                                     open_paths=("/api/pair/request", "/api/pair/poll")))
+    else:
+        auth.install(app, auth.Guard(token))
 
     @app.middleware("http")
     async def _headers(request, call_next):           # added last, so it wraps the guard's refusals too
@@ -182,6 +191,8 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
         payload = {"status": snap, "health": {"ok": ok, "checks": checks}, "auth": token is not None}
         if sync is not None:
             payload["sync"] = sync.state()
+        if pairing is not None:
+            payload["pairing"] = {"pending": pairing.pending(), "devices": pairing.devices()}
         return sse("status", payload)
 
     if faces is not None:
@@ -301,8 +312,63 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
 
     @app.get("/healthz")
     def healthz():
-        ok, checks = health(snapshot(), stale_s)
-        return JSONResponse({"ok": ok, "checks": checks}, status_code=200 if ok else 503)
+        snap = snapshot()
+        ok, checks = health(snap, stale_s)
+        return JSONResponse({"ok": ok, "checks": checks, "app": "carolsync", "version": snap.get("version"),
+                             "name": HOSTNAME}, status_code=200 if ok else 503)
+
+    if pairing is not None:
+        async def pair_body(request):
+            try:
+                data = json.loads(await auth.read_capped(request, 2048))
+            except (auth.TooLarge, ValueError):
+                return None
+            return data if isinstance(data, dict) else None
+
+        def pair_error(e):
+            return JSONResponse({"error": str(e)}, status_code=e.status)
+
+        @app.post("/api/pair/request")
+        async def pair_request(request: Request):
+            data = await pair_body(request)
+            if data is None:
+                return JSONResponse({"error": "send a JSON object"}, status_code=400)
+            try:
+                return pairing.request(data.get("name"), request.client.host if request.client else "?")
+            except PairingError as e:
+                return pair_error(e)
+
+        @app.post("/api/pair/poll")
+        async def pair_poll(request: Request):
+            data = await pair_body(request)
+            if data is None:
+                return JSONResponse({"error": "send a JSON object"}, status_code=400)
+            return pairing.poll(data.get("id"), data.get("poll"))
+
+        @app.get("/api/pair")
+        def pair_state():
+            return {"pending": pairing.pending(), "devices": pairing.devices()}
+
+        @app.post("/api/pair/decide")
+        async def pair_decide(request: Request):
+            data = await pair_body(request)
+            if data is None or not isinstance(data.get("id"), str) or not isinstance(data.get("allow"), bool):
+                return JSONResponse({"error": "send {\"id\": ..., \"allow\": true or false}"}, status_code=400)
+            try:
+                return await run_in_threadpool(pairing.decide, data["id"], data["allow"])
+            except PairingError as e:
+                return pair_error(e)
+
+        @app.post("/api/pair/remove")
+        async def pair_remove(request: Request):
+            data = await pair_body(request)
+            if data is None or not isinstance(data.get("id"), str):
+                return JSONResponse({"error": "send {\"id\": ...}"}, status_code=400)
+            try:
+                await run_in_threadpool(pairing.remove, data["id"])
+            except PairingError as e:
+                return pair_error(e)
+            return {"ok": True}
 
     @app.get("/status")
     def status():
@@ -339,7 +405,8 @@ def make_setup_app(wizard, code):
 
     @app.get("/healthz")
     def healthz():
-        return JSONResponse({"ok": False, "setup": True}, status_code=503)
+        return JSONResponse({"ok": False, "setup": True, "app": "carolsync", "version": __version__,
+                             "name": HOSTNAME}, status_code=503)
 
     async def body(request, cap=8192):
         try:

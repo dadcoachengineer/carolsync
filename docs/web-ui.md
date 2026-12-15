@@ -126,6 +126,22 @@ Anyone who can open the page can change your config, so on a LAN keep the access
 private. To keep the editor check-only, mount the folder read-only: in `compose.yaml`, change
 `./config:/config` to `./config:/config:ro`.
 
+## Connected apps
+
+Other apps, such as the [FPP plugin](https://github.com/dadcoachengineer/fpp-plugin-carolsync), connect
+by asking, and you allow them here:
+
+1. In the app, press Connect. It shows a 4-digit code.
+2. A request shows at the top of this page with the app's name, its address and the same code.
+   Check the codes match, then press Allow (or Deny).
+3. The app gets its own key and appears under Connected apps. Remove takes the key away; your access
+   code doesn't change.
+
+A connected app's key reaches only the status, the face preview data and the sync offset: never the
+config editor, the log or connections. Keys are kept as hashes in `devices.json` next to
+`config.yaml`, so allowing an app needs the same write access as saving from the editor. Requests
+expire after 5 minutes; at most 3 wait at once.
+
 ## API
 
 The page uses these endpoints; scripts can too (with `Authorization: Bearer $CAROLSYNC_TOKEN` when
@@ -141,3 +157,6 @@ a token is set). Writes must be `Content-Type: application/json`.
 | `GET /api/config` | `config.yaml` as text (password masked), its `hash`, and whether saving is possible |
 | `POST /api/config/check` | `{"text": ...}`: the check result, with `live` and `restart` lists |
 | `PUT /api/config` | `{"text": ..., "base": <hash>}`: save. 409 if the file changed, 403 if read-only, 422 with the problems if it has errors |
+| `GET /api/pair` | Connection requests waiting for an answer, and the connected apps |
+| `POST /api/pair/decide`, `POST /api/pair/remove` | `{"id", "allow": true}` answers a request; `{"id"}` removes a connected app |
+| `POST /api/pair/request`, `POST /api/pair/poll` | For the app asking to connect; no sign-in. See Connected apps |

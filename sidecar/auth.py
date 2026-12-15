@@ -25,6 +25,9 @@ another site cannot send without a CORS preflight that this server never grants.
 
 /healthz is always open: it says only healthy or not, and Docker's healthcheck calls it without
 credentials.
+
+Paired devices (pairing.py) send their own token as a Bearer token; it reaches only
+pairing.DEVICE_ROUTES. /api/pair/request and /api/pair/poll are open: pairing.py limits them.
 """
 import collections
 import hashlib
@@ -148,10 +151,14 @@ def host_name(host_header):
 
 
 class Guard:
-    def __init__(self, token=None, clock=time.monotonic):
+    def __init__(self, token=None, clock=time.monotonic, device=None, device_routes=(), open_paths=()):
+        """device: optional callable(token) -> True for a paired device's token, which then reaches only
+        device_routes ((method, path) pairs). open_paths: more paths that need no credentials."""
         self.token = token
         self.session = session_value(token) if token else None
         self.clock = clock
+        self.device, self.device_routes = device, tuple(device_routes)
+        self.open_paths = OPEN + tuple(open_paths)
         self._failures = collections.defaultdict(collections.deque)
         self._lock = threading.Lock()
 
@@ -160,7 +167,11 @@ class Guard:
         if not self.token:
             return True
         auth = request.headers.get("authorization", "")
-        if auth.lower().startswith("bearer ") and hmac.compare_digest(auth[7:].strip().encode(), self.token.encode()):
+        bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else None
+        if bearer is not None and hmac.compare_digest(bearer.encode(), self.token.encode()):
+            return True
+        if bearer and self.device is not None and (request.method, request.url.path) in self.device_routes \
+                and self.device(bearer):
             return True
         cookie = request.cookies.get(COOKIE, "")
         return bool(cookie) and hmac.compare_digest(cookie.encode(), self.session.encode())
@@ -179,7 +190,7 @@ class Guard:
                 return JSONResponse({"error": "cross-origin request refused"}, status_code=403)
             if path.startswith("/api/") and not is_json(request):
                 return JSONResponse({"error": "send Content-Type: application/json"}, status_code=415)
-        if path in OPEN or path.startswith("/ui/") or self.authenticated(request):
+        if path in self.open_paths or path.startswith("/ui/") or self.authenticated(request):
             return None
         if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
             return RedirectResponse("/login", status_code=303)

@@ -316,8 +316,10 @@ def start_server(cfg, tel, sync=None, editor=None):
     if not ok:
         log(f"[http] {reason}. The faces keep running without the status server.", level="error")
         return None
+    from pairing import Pairing
     srv = Server(make_app(tel.snapshot, s.get("stale_s", 5.0), token, faces=tel.faces_view, sync=sync,
-                          editor=editor, tail=logs.tail, layout=tel.faces_layout), host,
+                          editor=editor, tail=logs.tail, layout=tel.faces_layout,
+                          pairing=Pairing(cfgmod.config_path())), host,
                  s.get("port", 8020), log=log)
     if srv.start():
         log(f"[http] access: {'token required (CAROLSYNC_TOKEN or config/token)' if token else 'localhost only, no token'}")
