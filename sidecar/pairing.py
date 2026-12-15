@@ -191,14 +191,30 @@ class Pairing:
                 raise PairingError("That isn't the code the app shows. Check it and try again.", status=403)
             if len(self._devices) >= MAX_DEVICES:
                 raise PairingError("CarolSync has too many connections; remove one first.", status=409)
-            token = secrets.token_urlsafe(32)
-            device = {"id": secrets.token_hex(6), "name": q["name"], "hash": _digest(token),
-                      "created": int(self.wall())}
-            self._save(self._devices + [device])
-            self._devices = self._devices + [device]
+            token, device = self._new_device(q["name"])
             q["status"], q["token"], q["at"] = "allowed", token, self.clock()   # time to collect it
             self.log(f"[pair] allowed {q['name']!r} from {q['from']}")
             return {"ok": True, "device": {"id": device["id"], "name": device["name"]}}
+
+    def add(self, name):
+        """a key made by someone signed in, for an app that can't ask (Home Assistant): shown once."""
+        if not isinstance(name, str) or not _UNSAFE.sub("", name).strip():
+            raise PairingError("Give the app a name, like Home Assistant.", status=400)
+        name = clean_name(name)
+        with self._lock:
+            if len(self._devices) >= MAX_DEVICES:
+                raise PairingError("CarolSync has too many connections; remove one first.", status=409)
+            token, device = self._new_device(name)
+            self.log(f"[pair] added a key for {name!r}")
+            return {"ok": True, "device": {"id": device["id"], "name": name}, "token": token}
+
+    def _new_device(self, name):
+        """(token, device), saved. Call with the lock held."""
+        token = secrets.token_urlsafe(32)
+        device = {"id": secrets.token_hex(6), "name": name, "hash": _digest(token), "created": int(self.wall())}
+        self._save(self._devices + [device])
+        self._devices = self._devices + [device]
+        return token, device
 
     def poll(self, rid, secret):
         with self._lock:

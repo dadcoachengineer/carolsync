@@ -210,6 +210,30 @@ def test_pairing_over_http(tmp_path):
     assert c.get("/status", headers=dev).status_code == 401
 
 
+def test_add_a_key_for_an_app_that_cannot_ask(tmp_path):
+    c, p = app(tmp_path)
+    me = {"Authorization": f"Bearer {TOKEN}"}
+    assert c.post("/api/pair/add", json={"name": "Home Assistant"}).status_code == 401      # needs sign-in
+    assert c.post("/api/pair/add", json={"name": " "}, headers=me).status_code == 400
+    assert c.post("/api/pair/add", json={"name": 7}, headers=me).status_code == 400
+    r = c.post("/api/pair/add", json={"name": "Home Assistant"}, headers=me).json()
+    assert r["device"]["name"] == "Home Assistant" and [d["name"] for d in p.devices()] == ["Home Assistant"]
+    ha = {"Authorization": f"Bearer {r['token']}"}
+    assert c.get("/status", headers=ha).status_code == 200
+    assert c.post("/api/pair/add", json={"name": "x"}, headers=ha).status_code == 401       # a key can't make keys
+    assert c.get("/api/config", headers=ha).status_code == 401
+    assert r["token"] not in (tmp_path / "devices.json").read_text()                      # only its hash is kept
+
+
+def test_add_respects_the_device_limit(tmp_path, monkeypatch):
+    p = make(tmp_path)
+    monkeypatch.setattr(pm, "MAX_DEVICES", 1)
+    p.add("Home Assistant")
+    with pytest.raises(pm.PairingError) as e:
+        p.add("Another")
+    assert e.value.status == 409
+
+
 def test_pairing_requests_are_refused_from_other_sites(tmp_path):
     c, _ = app(tmp_path)
     assert c.post("/api/pair/request", json={"name": "x"}, headers={"Origin": "http://evil.example"}).status_code == 403

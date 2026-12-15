@@ -510,6 +510,30 @@ function renderPairing(p) {
   }
 }
 
+$("key-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const out = $("key-new"), name = $("key-name").value.trim() || "Home Assistant";
+  const button = ev.submitter || $("key-form").querySelector("button");
+  button.disabled = true;
+  out.hidden = false;
+  try {
+    const r = await pairCall("/api/pair/add", { name });
+    const key = el("input", null, "code");
+    key.type = "text"; key.readOnly = true; key.value = r.token;
+    key.setAttribute("aria-label", `Key for ${r.device.name}`);
+    key.addEventListener("focus", () => key.select());
+    out.replaceChildren(el("p", `The key for ${r.device.name}. Copy it now; it isn't shown again:`), key,
+      el("p", "For Home Assistant: the word Bearer, a space, then this key, in secrets.yaml (see the Home Assistant link above).",
+        "muted small"));
+    $("key-name").value = "";
+    key.focus();
+  } catch (e) {
+    out.replaceChildren(el("p", e.message, "err small"));
+  } finally {
+    button.disabled = false;
+  }
+});
+
 function connect() {
   const es = new EventSource("/events");
   es.addEventListener("open", () => {

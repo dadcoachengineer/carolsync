@@ -144,6 +144,10 @@ config editor, the log or connections. Keys are kept as hashes in `devices.json`
 expire after 5 minutes; at most 3 wait at once, one per address. Requests, answers and removals are
 logged (`[pair]`), without keys.
 
+An app that can't ask, such as Home Assistant, gets a key from **Add key** at the bottom of the
+card: type its name, and the key is shown once. It is the same kind of key as an allowed app's.
+[home-assistant.md](home-assistant.md) shows Home Assistant's setup.
+
 ## API
 
 The page uses these endpoints; scripts can too (with `Authorization: Bearer $CAROLSYNC_TOKEN` when
@@ -160,5 +164,6 @@ a token is set). Writes must be `Content-Type: application/json`.
 | `POST /api/config/check` | `{"text": ...}`: the check result, with `live` and `restart` lists |
 | `PUT /api/config` | `{"text": ..., "base": <hash>}`: save. 409 if the file changed, 403 if read-only, 422 with the problems if it has errors |
 | `GET /api/pair` | Connection requests waiting for an answer, and the connected apps |
-| `POST /api/pair/decide`, `POST /api/pair/remove` | `{"id", "allow": true}` answers a request; `{"id"}` removes a connected app |
+| `POST /api/pair/decide`, `POST /api/pair/remove` | `{"id", "allow": true, "code"}` answers a request (`"allow": false` needs no code); `{"id"}` removes a connected app |
+| `POST /api/pair/add` | `{"name"}` makes a key for an app that can't ask; the answer holds it, once, as `token` |
 | `POST /api/pair/request`, `POST /api/pair/poll` | For the app asking to connect; no sign-in. See Connected apps |

@@ -95,6 +95,13 @@
       <ul id="pair-devices" class="devices"></ul>
       <p class="muted small">To connect the FPP plugin, in FPP open Content Setup &gt; CarolSync and press Connect.
         A request then shows at the top of this page; type the code the plugin shows to allow it.</p>
+      <form id="key-form" class="row key-form">
+        <label for="key-name">Add a key for an app that can't ask, such as
+          <a href="https://github.com/dadcoachengineer/carolsync/blob/main/docs/home-assistant.md" target="_blank" rel="noopener noreferrer">Home Assistant</a></label>
+        <input id="key-name" type="text" maxlength="60" autocomplete="off" placeholder="Home Assistant">
+        <button type="submit">Add key</button>
+      </form>
+      <div id="key-new" class="key-new" hidden aria-live="polite"></div>
     </section>
 
     <section class="card wide">

@@ -160,3 +160,11 @@ h2 .tip { margin-left: .3rem; vertical-align: 1px; }
 .pair-ask .err { flex-basis: 100%; text-align: right; }
 .devices { list-style: none; padding: 0; margin: 0 0 .6rem; display: grid; gap: .4rem; }
 .devices .name { flex: 1 1 10rem; font-weight: 600; overflow-wrap: anywhere; }
+.key-form { margin-top: .8rem; align-items: center; }
+.key-form label { flex: 1 1 16rem; }
+.key-form input, .key-new input.code { font: inherit; padding: .35rem .6rem; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); }
+.key-form input { flex: 0 1 14rem; min-width: 0; }
+.key-new { margin-top: .6rem; padding: .6rem .8rem; border: 1px solid var(--accent); border-radius: 8px; }
+.key-new p { margin: 0 0 .4rem; }
+.key-new input.code { width: 100%; font: 600 .95rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }

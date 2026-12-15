@@ -161,6 +161,8 @@ PyTorch, `analysis.mode: midside`).
 - **In FPP:** the [CarolSync FPP plugin](https://github.com/dadcoachengineer/fpp-plugin-carolsync)
   shows the same status, each prop and the sync control inside FPP. To connect it, press Connect in
   FPP's Content Setup > CarolSync, then type the code it shows into CarolSync's web UI and press Allow.
+- **Home Assistant:** the song, whether the faces are on and how well they keep time, as sensors.
+  [docs/home-assistant.md](docs/home-assistant.md)
 - **Monitoring:** the stats line, JSON logs, `/healthz`, `/status` and Prometheus `/metrics`.
   [docs/monitoring.md](docs/monitoring.md)
 - **Tuning:** which setting fixes which symptom. [docs/tuning.md](docs/tuning.md)
@@ -209,7 +211,7 @@ PyTorch, `analysis.mode: midside`).
 
 ## Roadmap
 
-- **Next:** connections to Home Assistant and Remote Falcon.
+- **Next:** Remote Falcon.
 - **Later:** lyric-aligned mouths from synced lyrics where available.
 
 ## Development
