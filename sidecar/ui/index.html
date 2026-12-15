@@ -64,6 +64,25 @@
       <p class="muted small">Singing: <span id="singers">-</span></p>
     </section>
 
+    <section id="log-card" class="card wide" hidden>
+      <h2>Logs</h2>
+      <div class="row log-controls">
+        <label>Level
+          <select id="log-level">
+            <option value="debug">all</option>
+            <option value="info" selected>info and up</option>
+            <option value="warning">warnings and errors</option>
+            <option value="error">errors</option>
+          </select>
+        </label>
+        <label>Tag <select id="log-tag"><option value="">all</option></select></label>
+        <input id="log-filter" type="search" placeholder="Filter text" aria-label="Filter log text">
+        <label><input id="log-pause" type="checkbox"> Pause</label>
+        <span id="log-count" class="muted small"></span>
+      </div>
+      <div id="log" class="log" role="log" tabindex="0" aria-label="Recent log lines"></div>
+    </section>
+
     <section class="card wide">
       <details id="config-card">
         <summary><h2>Config editor <span class="muted small">config.yaml</span></h2></summary>

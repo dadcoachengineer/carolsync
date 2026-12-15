@@ -19,6 +19,9 @@ HTTP status server: FastAPI on uvicorn in a background thread (server.host:serve
   POST /api/config/check  {"text"}: check.py's checks plus which changes apply live / need a restart
   PUT  /api/config        {"text", "base"}: save (config_editor.py); 409 if the file changed since
                           read, 403 if read-only, 422 with the problems if it has errors
+  GET  /api/logs?since=N  log lines after sequence number N (logs.Tail, secrets masked); with a tail,
+                          /events also sends the last LOG_BACKLOG lines on connect and then "log"
+                          events with new lines
 
 A failure to bind (port in use) is logged and the pipeline keeps running: the lights matter more
 than the status page, and a dead /healthz is itself the signal.
@@ -39,6 +42,7 @@ from config_editor import MAX_BYTES, EditorError
 
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 MAX_STREAMS = 8
+LOG_BACKLOG = 200
 SECURITY_HEADERS = {
     "Content-Security-Policy": ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
                                 "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
@@ -139,11 +143,12 @@ def _esc(v):
 
 
 def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, faces_interval_s=0.1, sync=None,
-             editor=None):
+             editor=None, tail=None):
     """snapshot: callable returning a Telemetry snapshot dict. token: CAROLSYNC_TOKEN or None (see auth.py).
     faces: optional callable returning Telemetry.faces_view(), streamed for the face preview.
     sync: optional SyncControl, for the sync slider (/api/sync).
-    editor: optional ConfigEditor, for the config editor (/api/config)."""
+    editor: optional ConfigEditor, for the config editor (/api/config).
+    tail: optional logs.Tail, for the log tail (/api/logs and "log" events)."""
     app = FastAPI(title="CarolSync", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.stopping = threading.Event()
     app.state.streams = 0
@@ -190,6 +195,12 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
                 return sync.from_web(body["face_offset_ms"])
             except ValueError as e:
                 return JSONResponse({"error": str(e)}, status_code=400)
+
+    if tail is not None:
+        @app.get("/api/logs")
+        def get_logs(since: int = 0):
+            lines = tail.since(since, limit=LOG_BACKLOG if since <= 0 else None)
+            return {"lines": lines, "seq": lines[-1]["seq"] if lines else since}
 
     if editor is not None:
         def refused(e):
@@ -248,6 +259,8 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
                 yield "retry: 3000\n\n"
                 tick = faces_interval_s if faces is not None else interval_s
                 next_status = 0.0
+                log_seq = 0
+                backlog = LOG_BACKLOG
                 while not app.state.stopping.is_set() and not await request.is_disconnected():
                     now = time.monotonic()
                     if now >= next_status:
@@ -255,6 +268,12 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
                         next_status = now + interval_s
                     if faces is not None:
                         yield sse("faces", faces())
+                    if tail is not None:
+                        lines = tail.since(log_seq, limit=backlog)
+                        backlog = None
+                        if lines:
+                            log_seq = lines[-1]["seq"]
+                            yield sse("log", {"lines": lines})
                     await asyncio.sleep(tick)
             finally:
                 app.state.streams -= 1

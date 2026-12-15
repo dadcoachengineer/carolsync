@@ -80,6 +80,18 @@ textarea#cfg-text { width: 100%; min-height: 26rem; margin: .6rem 0; padding: .7
 .result li { margin: .15rem 0; overflow-wrap: anywhere; }
 .result .ok { color: var(--ok); }
 
+.log-controls { margin-bottom: .6rem; font-size: .9rem; }
+.log-controls select, .log-controls input[type=search] { font: inherit; padding: .3rem .5rem; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.log-controls input[type=search] { flex: 1 1 10rem; min-width: 0; }
+.log { height: 22rem; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: .5rem .7rem; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.log .l { white-space: pre-wrap; overflow-wrap: anywhere; }
+.log .t { color: var(--muted); }
+.log .lv-warning { color: var(--warn); }
+.log .lv-error, .log .lv-critical { color: var(--bad); }
+.log details { margin: 0 0 .2rem 1.2rem; color: var(--muted); }
+
 body.login { display: grid; place-items: center; min-height: 100vh; }
 body.login form { background: var(--card); padding: 2rem; border-radius: 10px; min-width: 18rem; }
 body.login h1 { margin-bottom: 1rem; }
