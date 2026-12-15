@@ -49,6 +49,7 @@ config hit one of the fixes below (a reversed node range; `male`/`female` voice 
 
 ### Changed
 
+- The web pages' icon is a singing tree, drawn node for node from a real prop, singing.
 - Web UI wording: plain names with a `?` tooltip on every number ("On time" for hit rate,
   "Stream restarts" for relocks, "Faces on: <playlist> is playing" for the gate), and tooltips on
   the Sync and Props cards. Tooltips stay on screen and open on keyboard focus too.
