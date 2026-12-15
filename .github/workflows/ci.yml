@@ -14,6 +14,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg icecast2 libsndfile1
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q tests
+      - name: config validator on the example
+        run: python sidecar/check.py config.example.yaml --no-maps
       - name: importer + preview on the demo layout
         run: |
           python tools/import_xlights.py examples/demo_layout.xml --map "Demo Ornament=CS_Demo1" -o /tmp/demo.json

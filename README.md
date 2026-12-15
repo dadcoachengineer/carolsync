@@ -81,7 +81,16 @@ prints each prop's channel count. Try it first on the bundled `examples/demo_lay
 Step by step: [docs/fpp-setup.md](docs/fpp-setup.md).
 
 **4. Edit `config/config.yaml`:** the four sections marked REQUIRED (`upstream.url`,
-`faces.maps`, `fpp.host`, `fpp.overlays` with channels and `voice:`).
+`faces.maps`, `fpp.host`, `fpp.overlays` with channels and `voice:`). Then check it:
+
+```bash
+pip install pyyaml pydantic                     # once, if you run the check outside Docker
+python sidecar/check.py config/config.yaml      # or: docker compose run --rm sidecar python check.py
+```
+
+It reports every problem with the key and the fix (a wrong `voice:`, an overlay with no face in
+`face_maps.json`, a `channel_count` smaller than the face) and exits non-zero on errors. The
+sidecar runs the same checks at startup and exits with code 2 if any fail.
 
 **5. Run**
 

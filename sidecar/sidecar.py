@@ -28,8 +28,8 @@ import time
 import collections
 
 import numpy as np
-import yaml
 
+import config as cfgmod
 from engine import Analyzer
 from faces import FaceRig, load_maps
 from fpp import FPPClient
@@ -44,8 +44,21 @@ def log(m):
 
 
 def load_cfg():
-    with open(os.environ.get("CONFIG", "/config/config.yaml")) as fh:
-        return yaml.safe_load(fh)
+    """validated config dict with every default filled in. Exits 2 on config errors, listing each
+    one (python check.py gives the same report without starting the pipeline)."""
+    path = cfgmod.config_path()
+    try:
+        loaded = cfgmod.load(path, env=os.environ)
+    except cfgmod.ConfigError as e:
+        for w in e.warnings:
+            log(f"[config] warning: {w}")
+        for m in e.errors:
+            log(f"[config] error: {m}")
+        log(f"[config] {path}: {len(e.errors)} error(s); fix and restart")
+        sys.exit(2)
+    for w in loaded.warnings:
+        log(f"[config] warning: {w}")
+    return loaded.cfg
 
 
 def ffmpeg_pull(cfg):
@@ -77,16 +90,16 @@ def ffmpeg_push(cfg):
 
 
 class Gate:
-    """drive the trees ONLY while an allowed FPP playlist is playing (default: Interstitial).
-    Anything else (the 6/7 PM show, idle, FPP unreachable) -> overlays cleared and disabled, so
-    sequences own the Singing Tree channels. Fails closed. The audio stream keeps running either
+    """drive the props ONLY while an allowed FPP playlist is playing (gate.playlists, default CarolSync).
+    Anything else (a sequenced show, idle, FPP unreachable) -> overlays cleared and disabled, so
+    the sequences own the props' channels. Fails closed. The audio stream keeps running either
     way, so After Hours stays connected and the face_offset calibration survives the shows."""
 
     def __init__(self, fpp, cfg):
         g = cfg.get("gate", {})
         self.fpp = fpp
         self.enabled = g.get("enabled", True)
-        self.allow = set(g.get("playlists", ["Interstitial"]))
+        self.allow = set(g.get("playlists", ["CarolSync"]))
         self.poll = float(g.get("poll_s", 1.0))
         self.open = not self.enabled
         self.lock = threading.Lock()

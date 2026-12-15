@@ -1,4 +1,5 @@
 # CarolSync config. Copy to config.yaml and edit the four sections marked REQUIRED.
+# Check it without starting anything: python sidecar/check.py config/config.yaml
 # Timings in ms unless noted.
 
 upstream:                      # REQUIRED: the radio stream your show plays (MP3 over Icecast/Shoutcast)
