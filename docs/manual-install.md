@@ -54,7 +54,7 @@ docker compose logs -f sidecar
 Healthy startup:
 
 ```
-[run] CarolSync 0.4.0
+[run] CarolSync 0.4.1
 [engine] demucs on cuda, align 1.0s, latency 2.0s
 [run] mode=demucs budget=4.5s separator latency=2.0s + compute
 [run] streaming
