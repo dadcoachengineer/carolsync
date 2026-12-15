@@ -11,6 +11,9 @@
 - `python sidecar/check.py config.yaml` validates a config without starting the pipeline.
 - The sidecar exits with code 2 on config errors.
 - The default for `gate.playlists` is now `["CarolSync"]`, matching config.example.yaml.
+- `LOG_FORMAT=json` writes one JSON object per line (`ts`, `level`, `tag`, `msg`); `[stats]`
+  lines carry their numbers as fields, and ffmpeg output and crash tracebacks are wrapped too.
+  The default human format is unchanged.
 
 ## 0.1.0 (2026-12-14): first public release
 
