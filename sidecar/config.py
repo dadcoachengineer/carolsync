@@ -175,6 +175,7 @@ class Visemes(Section):
     vote_ms: NonNeg = 100
     min_template_score: Num = 0.35
     hold_vowel: bool = True
+    phrase_end_rest: bool = True
     attack_ms: NonNeg = 30
     release_ms: NonNeg = 70
 

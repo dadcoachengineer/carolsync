@@ -20,6 +20,12 @@
 
 ### Changed
 
+- A phrase ends at rest. When the singer stops, the mouth used to show the closed-lips shape (MBP)
+  for about 125 ms before resting, about 20 times a minute on radio songs; on props where MBP is
+  drawn wider than rest, each phrase ended with a flash. Now, if the lips close and the voice
+  doesn't come back, those frames show rest. Closures between syllables, where the voice returns,
+  are unchanged. On by default; `analysis.visemes.phrase_end_rest: false` restores the old
+  behaviour, live.
 - A sung note keeps its vowel. When the vowel matcher can't place a frame in the middle of a note,
   the mouth holds the note's last vowel instead of dropping to `etc`; a dip or an unvoiced sound ends
   the note. On ten radio songs, `etc` fell from about a third of all singing to about a fifth, with

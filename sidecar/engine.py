@@ -25,7 +25,7 @@ import time
 
 import numpy as np
 
-from visemes import VisemeClassifier, MidSideSeparator
+from visemes import VisemeClassifier, MidSideSeparator, PhraseEnds
 
 
 class EnergyClassifier:
@@ -132,6 +132,8 @@ class Analyzer:
             self.clf = EnergyClassifier(self.cfg.get("energy"), self.frame_ms)
         else:
             self.clf = VisemeClassifier(self.cfg.get("visemes"), self.frame_ms)
+        v = self.cfg.get("visemes") or {}
+        self.ends = PhraseEnds() if self.mode != "energy" and v.get("phrase_end_rest", True) else None
 
     # ---- producer side (main loop) ----
     def feed(self, idx, stereo):
@@ -216,8 +218,15 @@ class Analyzer:
                                   "level": float(last.get("rel", op)),
                                   "vocal": bool(last.get("active", op > 0.15)),
                                   "onset": onset, "mix_rms": mrms})
+        rest = []
+        if self.ends:
+            for j in sorted(out):
+                rest += self.ends.push(j, out[j][0])
         with self.lock:
             self.results.update(out)
+            for k in rest:                              # may reach back into the previous block
+                if k in self.results:
+                    self.results[k] = ("rest",) + tuple(self.results[k][1:])
             if len(self.results) > self.keep * 2:
                 cut = max(self.results) - self.keep
                 for k in [k for k in self.results if k < cut]:

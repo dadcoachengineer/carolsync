@@ -132,3 +132,46 @@ if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_"):
             v(); print("ok", k)
+
+
+# ---- a phrase ends at rest (analysis.visemes.phrase_end_rest) ----
+def phrase(gap_frames, total=300):
+    """a sung note (frames 50..109), a gap, then a second note: a short gap is lips meeting between
+    syllables, a long one ends the phrase."""
+    x = np.zeros((total * FN, 2), np.float32)
+    x[50 * FN:110 * FN] = sung(60)
+    x[(110 + gap_frames) * FN:(170 + gap_frames) * FN] = sung(60)
+    return x
+
+
+def shapes_after_note(visemes, gap_frames, lo=108, hi=150):
+    an = Analyzer(SR, FMS, {"mode": "midside", "block_s": 1.0, "fallback": {"max_backlog_s": 999},
+                            "visemes": visemes})
+    run(an, phrase(gap_frames), 300)
+    out = [an.result(i)[0] for i in range(lo, hi)]
+    an.close()
+    return out
+
+
+def test_a_phrase_end_goes_straight_to_rest():
+    assert "MBP" in shapes_after_note({"phrase_end_rest": False}, 80)    # today's flash
+    assert "MBP" not in shapes_after_note({}, 80)
+
+
+def test_lips_still_meet_between_syllables():
+    """a 160 ms dip: the lips close and the voice comes back, so the closure stays."""
+    s = shapes_after_note({}, 8)
+    assert "MBP" in s and "rest" not in s
+    assert s == shapes_after_note({"phrase_end_rest": False}, 8)
+
+
+def test_a_phrase_end_across_a_block_boundary():
+    """the note ends at frame 98 and the analysis block at 100: the MBP run starts in one block and
+    the rest that proves it a phrase end arrives in the next."""
+    an = Analyzer(SR, FMS, {"mode": "midside", "block_s": 1.0, "fallback": {"max_backlog_s": 999}})
+    x = np.zeros((250 * FN, 2), np.float32)
+    x[40 * FN:98 * FN] = sung(58)
+    run(an, x, 250)
+    out = [an.result(i)[0] for i in range(95, 130)]
+    an.close()
+    assert "MBP" not in out and out[-1] == "rest"
