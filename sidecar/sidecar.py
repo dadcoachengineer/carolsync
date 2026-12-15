@@ -43,6 +43,7 @@ from telemetry import Telemetry
 from version import __version__
 
 RUN = True
+RESTART = False                                       # set by the web UI's restart: start again after stopping
 
 
 log = logs.log
@@ -299,9 +300,9 @@ def apply_config(new, paths, faces, analyzer, sync, separator_latency, control):
     control.note_config(new, paths)
 
 
-def start_server(cfg, tel, sync=None, editor=None):
+def start_server(cfg, tel, sync=None, editor=None, restart=None):
     """the status server (server.py), or None when disabled or it could not bind. sync: SyncControl,
-    editor: ConfigEditor."""
+    editor: ConfigEditor (the Connections card saves through it too), restart: callable for /api/restart."""
     s = cfg.get("server") or {}
     if not s.get("enabled", True):
         return None
@@ -316,10 +317,12 @@ def start_server(cfg, tel, sync=None, editor=None):
     if not ok:
         log(f"[http] {reason}. The faces keep running without the status server.", level="error")
         return None
+    from connections import Connections
     from pairing import Pairing
     srv = Server(make_app(tel.snapshot, s.get("stale_s", 5.0), token, faces=tel.faces_view, sync=sync,
                           editor=editor, tail=logs.tail, layout=tel.faces_layout,
-                          pairing=Pairing(cfgmod.config_path(), log=log)), host,
+                          pairing=Pairing(cfgmod.config_path(), log=log),
+                          connections=Connections(editor, log=log) if editor else None, restart=restart), host,
                  s.get("port", 8020), log=log)
     if srv.start():
         log(f"[http] access: {'token required (CAROLSYNC_TOKEN or config/token)' if token else 'localhost only, no token'}")
@@ -421,14 +424,16 @@ def main():
         log(f"[icy] metadata update FAILED after {tries} tries: {t}", level="warning")
     log("[run] streaming")
 
-    def shutdown(*_):
+    def shutdown(sig=None, _frame=None):
         """the main thread may be blocked reading the decoder: with the upstream down, IcyReader keeps
         ffmpeg's stdin open while it retries, and Python resumes the read after this handler returns.
         Killing the decoder makes that read return EOF, so the loop sees RUN and exits through
         `finally`, overlay teardown included (issue #6). kill, not terminate: ffmpeg still waiting for
         its first input bytes does not act on SIGTERM, and its output is discarded at shutdown anyway."""
-        global RUN
+        global RUN, RESTART
         RUN = False
+        if sig is not None:
+            RESTART = False                           # a real SIGTERM/SIGINT stops, even mid-restart
         if reader:
             reader.stop.set()
         try:
@@ -438,6 +443,23 @@ def main():
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
 
+    def request_restart():
+        """/api/restart: stop as SIGTERM does (overlays cleared), then start again in this process.
+        Returns why not, or None: a config.yaml that would not load is refused here, while the
+        faces still run, instead of failing at the next start."""
+        global RESTART
+        if RESTART:
+            return None
+        try:
+            cfgmod.load(cfgmod.config_path(), env=os.environ)
+        except cfgmod.ConfigError as e:
+            return (f"config.yaml has {len(e.errors)} error(s), so CarolSync wouldn't start again. Fix them "
+                    "in the config editor (Check lists them), then restart.")
+        RESTART = True
+        log("[run] restart asked for in the web UI")
+        threading.Timer(1.0, shutdown).start()        # the browser gets its answer first
+        return None
+
     idx, next_report = 0, time.monotonic() + 60
     clock = MediaClock(frame_ms / 1000.0)
     tel.attach(analyzer=analyzer, faces=faces, clock=clock)
@@ -446,7 +468,7 @@ def main():
                             apply=lambda new, paths: apply_config(new, paths, faces, analyzer, sync, need, control),
                             sig=cfg_sig)
     editor = ConfigEditor(cfgmod.config_path(), running=lambda: watcher.running, log=log)
-    http = start_server(cfg, tel, control, editor)
+    http = start_server(cfg, tel, control, editor, restart=request_restart)
     threading.Thread(target=watcher.run, args=(stop,), name="config-watch", daemon=True).start()
     try:
         while RUN:
@@ -513,6 +535,15 @@ def main():
         except Exception:
             pass
         log("[run] stopped")
+    if RESTART:
+        for p in (pull, push):                        # reaped: the next start is this same process
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+        log("[run] restarting with the saved config")
+        os.execv(sys.executable, sys.orig_argv)       # orig_argv keeps the image's python -u
 
 
 if __name__ == "__main__":

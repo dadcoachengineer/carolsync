@@ -168,3 +168,27 @@ h2 .tip { margin-left: .3rem; vertical-align: 1px; }
 .key-new { margin-top: .6rem; padding: .6rem .8rem; border: 1px solid var(--accent); border-radius: 8px; }
 .key-new p { margin: 0 0 .4rem; }
 .key-new input.code { width: 100%; font: 600 .95rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.conn-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: .8rem; }
+.conn-tile { font: inherit; text-align: left; display: grid; gap: .25rem; padding: .8rem .9rem; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); min-width: 0; }
+.conn-tile:hover, .conn-tile:focus-visible { border-color: var(--accent); }
+.conn-tile .name { font-weight: 600; display: flex; align-items: center; gap: .5rem; }
+.conn-tile .name::before { content: "\25CF"; color: var(--muted); }
+.conn-tile.ok .name::before { color: var(--ok); }
+.conn-tile.bad .name::before { color: var(--bad); }
+.conn-tile .value { overflow-wrap: anywhere; font: .9rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.conn-tile .edit { color: var(--accent); font-size: .85rem; }
+.conn-restart { margin-top: .8rem; padding: .6rem .8rem; border: 1px solid var(--warn); border-radius: 8px; }
+.conn-restart[hidden] { display: none; }
+.conn-restart p { flex: 1 1 18rem; margin: 0; }
+.conn-dialog { width: min(34rem, calc(100vw - 2rem)); padding: 1.1rem 1.2rem; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--card); color: var(--text); }
+.conn-dialog::backdrop { background: rgb(0 0 0 / .55); }
+.conn-dialog h3 { margin: 0 0 .4rem; font-size: 1.05rem; }
+.conn-dialog input[type=text] { flex: 1 1 14rem; min-width: 0; font: inherit; padding: .45rem .6rem; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.conn-dialog .field { margin: .7rem 0 .3rem; }
+.conn-dialog .pick { list-style: none; padding: 0; margin: .5rem 0; display: grid; gap: .35rem; }
+.conn-dialog .nav { justify-content: flex-end; margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.conn-dialog button[hidden], .conn-dialog .pick[hidden] { display: none; }
+.result .warn { color: var(--warn); }

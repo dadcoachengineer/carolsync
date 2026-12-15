@@ -34,6 +34,11 @@
   Assistant's built-in RESTful integration. The app gets its own key, limited to status, face
   previews and sync, listed under Connected apps with Remove. Keys are stored hashed in
   `config/devices.json`. `/healthz` names the app, version and host, for finding CarolSync on the network.
+- Connections card in the web UI: the radio station and FPP, each with Test, Save and, since both
+  need one, **Restart now**. Test uses the setup wizard's checks and names props and playlists the
+  FPP doesn't have; Save changes only that line of `config.yaml`, through the config editor's checks
+  and backup. `POST /api/restart` stops cleanly (overlays cleared) and starts again in the same
+  process; the config editor offers it after a save that needs a restart.
 - `install.sh`: creates `.env` with random passwords, picks the GPU or CPU build
   (`compose.override.yaml` on a host with no NVIDIA GPU), lets the sidecar write `./config`, starts
   CarolSync and prints the wizard link.
