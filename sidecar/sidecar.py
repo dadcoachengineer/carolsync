@@ -160,10 +160,11 @@ class Faces:
         with self.gate.lock:
             if not self.gate.open:
                 return
+            errors = self.fpp.errors
             self.fpp.write_all({n: rig.render(plan[n][0], plan[n][1], eyes_closed=plan[n][2], outline_k=plan[n][3])
                                 for n, rig in self.rigs.items()})
-            if self.tel:
-                self.tel.mark("fpp_write")
+            if self.tel and self.fpp.errors == errors:
+                self.tel.mark("fpp_write")             # only error-free rounds count as fresh for /healthz
 
     def teardown(self):
         self.fpp.teardown()
@@ -255,6 +256,21 @@ def stats_report(mode, stats, backlog_s, compute_s, fpp_errors, latency, gate_op
     return text, fields
 
 
+def start_server(cfg, tel):
+    """the status server (server.py), or None when disabled or it could not bind."""
+    s = cfg.get("server") or {}
+    if not s.get("enabled", True):
+        return None
+    try:
+        from server import Server, make_app
+    except ImportError as e:                          # fastapi/uvicorn missing from a custom image
+        log(f"[http] status server unavailable ({e}); the faces keep running without it", level="error")
+        return None
+    srv = Server(make_app(tel.snapshot, s.get("stale_s", 5.0)), s.get("host", "127.0.0.1"), s.get("port", 8020),
+                 log=log)
+    return srv if srv.start() else None
+
+
 def main():
     logs.setup()
     cfg = load_cfg()
@@ -323,6 +339,7 @@ def main():
     idx, next_report = 0, time.monotonic() + 60
     clock = MediaClock(frame_ms / 1000.0)
     tel.attach(analyzer=analyzer, faces=faces, clock=clock)
+    http = start_server(cfg, tel)
     try:
         while RUN:
             buf = pull.stdout.read(frame_bytes)
@@ -373,6 +390,8 @@ def main():
                 next_report = time.monotonic() + 60
     finally:
         stop.set()
+        if http:
+            http.stop()
         if reader:
             reader.stop.set()
         analyzer.close()

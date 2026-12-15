@@ -136,6 +136,15 @@ def test_telemetry_records_the_plan_always_and_writes_only_when_open():
     STATE.update(playlist="CarolSync", status="playing"); f.gate.check()
     f.show("AI", 1.0)
     assert tel.age("fpp_write") is not None and all(p["lit"] for p in tel.snapshot()["props"].values())
+    tel.marks.clear()
+    real = f.fpp.write_all
+
+    def failing(bufs):
+        real(bufs)
+        f.fpp.errors += 1                                     # a prop's write failed this round
+    f.fpp.write_all = failing
+    f.show("O", 1.0)
+    assert tel.age("fpp_write") is None                       # a failed round is not "fresh" for /healthz
     s.shutdown()
 
 

@@ -73,7 +73,7 @@ def test_schema_defaults_match_the_example():
     """the example documents the defaults; a drift between the two is a bug in one of them."""
     ex = cfgmod.to_dict(cfgmod.validate(cfgmod.read_yaml(EXAMPLE))[0])
     d = defaults()
-    for section in ("analysis", "director", "gate"):
+    for section in ("analysis", "director", "gate", "server"):
         assert ex[section] == d[section], section
     assert ex["faces"]["colors"] == d["faces"]["colors"]
     assert {k: ex["sync"][k] for k in ("delay_ms", "frame_ms")} == {k: d["sync"][k] for k in ("delay_ms", "frame_ms")}
@@ -157,6 +157,17 @@ def test_unknown_keys_pass_through():
     model, warnings = cfgmod.validate(cfg)
     assert cfgmod.to_dict(model)["analysis"]["future_knob"] == 3
     assert warnings == ["analysis.future_knob: unknown key, ignored"]
+
+
+def test_server_section():
+    d = defaults()["server"]
+    assert d == {"enabled": True, "host": "127.0.0.1", "port": 8020, "stale_s": 5.0}
+    _, w = cfgmod.validate(dict(MINIMAL, server={"host": "0.0.0.0"}))
+    assert len(w) == 1 and w[0].startswith("server.host: 0.0.0.0 exposes /status and /metrics")
+    _, w = cfgmod.validate(dict(MINIMAL, server={"host": "0.0.0.0", "enabled": False}))
+    assert w == []
+    e = errors_of(dict(MINIMAL, server={"port": 70000}))
+    assert e.errors[0].startswith("server.port: should be less than or equal to 65535")
 
 
 # ---- errors name the key and the fix ----

@@ -134,7 +134,7 @@ def test_snapshot_with_a_pipeline():
     assert s["fpp"] == {"host": "fpp.example", "errors": 3, "write_ms_p50": 5.2, "write_ms_p95": 8.0,
                         "last_write_age_s": 0.5}
     assert s["gate"] == {"open": True, "enabled": True, "playlists": ["CarolSync"]}
-    assert s["director"] == {"mode": "singing", "singers": "male"}
+    assert s["director"] == {"mode": "singing", "singers": "low"}       # config's voice names, not male
     assert s["props"] == {"CS_Prop1": {"shape": "O", "openness": 0.812, "eyes_closed": False, "outline_k": 1.0,
                                        "lit": True},
                           "CS_Prop2": None}

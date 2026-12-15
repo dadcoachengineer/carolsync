@@ -140,6 +140,23 @@ or `jq`:
 `gate`, `face`, `stats`, `ffmpeg`), and `level` is `info`, `warning` or `error`. ffmpeg's own
 messages and crash tracebacks (in `exc`) are wrapped too, so every line parses.
 
+### Status endpoints
+
+The sidecar serves three read-only endpoints on `127.0.0.1:8020` (set `server.host` and
+`server.port`; `server.enabled: false` turns them off):
+
+| Endpoint | What it returns |
+|---|---|
+| `/healthz` | 200 when audio is flowing in and out, the analyzer is alive, and FPP was written in the last `server.stale_s` seconds (or the gate is closed); otherwise 503. The body names the failing check. |
+| `/status` | JSON: mode, counters, backlog, FPP write times, gate, relocks, the now-playing title, and each prop's current mouth shape. |
+| `/metrics` | Prometheus text format: the `[stats]` numbers as counters and gauges (`carolsync_face_updates_total`, `carolsync_fpp_write_seconds`, `carolsync_gate_open`, ...). Hit rate is `rate(carolsync_face_updates_total{result="hit"}[5m]) / rate(carolsync_face_updates_total[5m])`. |
+
+```bash
+curl -s localhost:8020/status | jq '.now_playing, .props'
+```
+
+If the port is taken, the sidecar logs an `[http]` error and keeps driving the faces.
+
 ## Tuning
 
 All knobs live in `config/config.yaml`; apply with `docker compose restart sidecar`.
@@ -161,6 +178,8 @@ All knobs live in `config/config.yaml`; apply with `docker compose restart sidec
 - Icecast listens on port 8010 of the host. Keep it on your LAN (don't port-forward it).
 - The sidecar talks to FPP's unauthenticated HTTP API, as every FPP integration does. It only
   enables, clears and writes the overlays named in your config; it never creates or resizes overlays.
+- The status endpoints are read-only and unauthenticated, and listen on localhost by default.
+  Bind `server.host` to a LAN address only on a trusted network (the config check warns).
 - Only re-stream audio you have the right to play. CarolSync re-streams locally to your own FPP.
 
 ## Limitations

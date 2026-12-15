@@ -104,6 +104,12 @@ gate:
   playlists: ["CarolSync"]     # drive the faces ONLY while one of these FPP playlists is playing;
   poll_s: 1.0                  # otherwise overlays are cleared and disabled. Fails closed if FPP is unreachable.
 
+server:                        # status endpoints: /healthz /status /metrics (read-only)
+  enabled: true
+  host: "127.0.0.1"            # keep on localhost unless a trusted network needs it (Prometheus)
+  port: 8020
+  stale_s: 5.0                 # /healthz fails when audio or FPP writes are older than this
+
 fpp:                           # REQUIRED: your FPP and one pixel overlay model per singing prop
   host: "fpp.local"
   overlays:                    # create these in FPP (Input/Output Setup > Pixel Overlay Models) first

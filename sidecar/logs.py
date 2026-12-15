@@ -1,5 +1,6 @@
 """
-Sidecar logging. Messages carry a [tag] prefix: [run] [config] [engine] [fpp] [icy] [gate] [face] [stats].
+Sidecar logging. Messages carry a [tag] prefix: [run] [config] [engine] [fpp] [icy] [gate] [face] [stats]
+[http]. uvicorn's own warnings and errors arrive under [http]; its access log is off.
 
   LOG_FORMAT=human (default)  "HH:MM:SS [tag] message", exactly as 0.1.0 printed it
   LOG_FORMAT=json             one JSON object per line on stderr:
@@ -79,6 +80,18 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(out, ensure_ascii=False, default=str)
 
 
+class _TagRecords(logging.Filter):
+    """prefix records from other libraries (uvicorn) with our [tag]."""
+
+    def __init__(self, tag):
+        super().__init__()
+        self.tag = tag
+
+    def filter(self, record):
+        record.msg, record.args = f"[{self.tag}] {record.getMessage()}", None
+        return True
+
+
 class _Stderr:
     """whatever sys.stderr is at write time, as 0.1.0's sys.stderr.write did (pytest swaps it)."""
 
@@ -98,9 +111,20 @@ def setup(env=None, stream=None):
     _format = "human" if bad else want
     if _handler is not None:
         _logger.removeHandler(_handler)
+    fmt = JsonFormatter() if _format == "json" else HumanFormatter()
     _handler = logging.StreamHandler(stream or _Stderr())
-    _handler.setFormatter(JsonFormatter() if _format == "json" else HumanFormatter())
+    _handler.setFormatter(fmt)
     _logger.addHandler(_handler)
+    uv = logging.getLogger("uvicorn")                 # the status server: warnings and errors only
+    for h in [h for h in uv.handlers if getattr(h, "carolsync", False)]:
+        uv.removeHandler(h)
+    uh = logging.StreamHandler(stream or _Stderr())
+    uh.setFormatter(fmt)
+    uh.addFilter(_TagRecords("http"))
+    uh.carolsync = True
+    uv.addHandler(uh)
+    uv.propagate = False
+    uv.setLevel(logging.WARNING)
     if _format == "json":
         sys.excepthook = _excepthook
         threading.excepthook = lambda a: _excepthook(a.exc_type, a.exc_value, a.exc_traceback,
