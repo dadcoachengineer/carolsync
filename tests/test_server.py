@@ -17,7 +17,7 @@ import logs                                               # noqa: E402
 from server import Server, health, make_app, metrics      # noqa: E402
 
 HEALTHY = {
-    "uptime_s": 120.5, "mode": "demucs",
+    "version": "0.2.0", "uptime_s": 120.5, "mode": "demucs",
     "audio": {"frames_in": 6000, "frames_out": 5875, "last_in_age_s": 0.02, "last_out_age_s": 0.03,
               "push_respawns": 0},
     "analysis": {"alive": True, "backlog_s": 0.04, "compute_s": 0.21},
@@ -134,6 +134,7 @@ def test_metrics_values_and_types():
     assert s[("carolsync_analysis_mode", (("mode", "midside"),))] == 0
     assert s[("carolsync_fpp_write_seconds", (("quantile", "0.95"),))] == pytest.approx(0.007)
     assert s[("carolsync_gate_open", ())] == 1 and s[("carolsync_clock_relocks_total", ())] == 1
+    assert s[("carolsync_build_info", (("version", "0.2.0"),))] == 1
     assert s[("carolsync_title_changes_total", ())] == 4 and s[("carolsync_backlog_seconds", ())] == 0.04
     assert all(n.endswith("_total") for n, k in types.items() if k == "counter")
     assert all(not n.endswith("_total") for n, k in types.items() if k == "gauge")

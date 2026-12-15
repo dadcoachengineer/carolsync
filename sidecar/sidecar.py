@@ -38,6 +38,7 @@ from director import Director
 from icy import IcyReader, set_title
 from reload import ConfigWatcher, signature
 from telemetry import Telemetry
+from version import __version__
 
 RUN = True
 
@@ -307,6 +308,7 @@ def start_server(cfg, tel):
 
 def main():
     logs.setup()
+    log(f"[run] CarolSync {__version__}")
     cfg_sig = signature(cfgmod.config_path())
     cfg = load_cfg()
     sr = cfg["upstream"]["sample_rate"]

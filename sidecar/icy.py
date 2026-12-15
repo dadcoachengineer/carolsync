@@ -22,6 +22,8 @@ import time
 import urllib.parse
 import urllib.request
 
+from version import __version__
+
 _TITLE = re.compile(rb"StreamTitle='(.*?)';", re.S)
 _ENTITY = re.compile(r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|amp|lt|gt|quot|apos);")
 _NAMED = {"amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'"}
@@ -58,7 +60,7 @@ def parse_title(block):
 
 
 class IcyReader(threading.Thread):
-    def __init__(self, url, sink, on_title, reconnect_s=3, log=None, ua="CarolSync/0.1"):
+    def __init__(self, url, sink, on_title, reconnect_s=3, log=None, ua=f"CarolSync/{__version__}"):
         super().__init__(daemon=True)
         self.url, self.sink, self.on_title = url, sink, on_title
         self.reconnect_s, self.ua = reconnect_s, ua
