@@ -29,6 +29,7 @@ services:
       CONFIG: /config/config.yaml
       ICECAST_SOURCE_PASSWORD: ${ICECAST_SOURCE_PASSWORD}
       LOG_FORMAT: ${LOG_FORMAT:-human}   # json: one JSON object per line
+      CAROLSYNC_TOKEN: ${CAROLSYNC_TOKEN:-}   # see .env.example; empty = localhost only
     healthcheck:                       # /healthz: audio flowing, analyzer alive, FPP writes fresh (or gate closed)
       # port must match server.port in config.yaml; remove this block if server.enabled is false
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8020/healthz', timeout=4)"]

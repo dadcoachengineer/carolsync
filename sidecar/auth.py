@@ -1,0 +1,204 @@
+"""
+Access control for the status server and web UI.
+
+CAROLSYNC_TOKEN (environment, 16 characters or more) turns authentication on. Then every route
+except /healthz and /login needs one of:
+
+  Authorization: Bearer <token>    scripts, curl, Prometheus
+  the carolsync_session cookie     browsers; set by POST /login. It holds HMAC-SHA256(token), not
+                                   the token, and is HttpOnly and SameSite=Strict, so other sites
+                                   cannot read it or send it. Changing the token signs everyone out.
+
+Failed logins: 5 per minute per client address, then 429 for the rest of that minute.
+
+Without a token the server may only listen on localhost (bind_policy), and every request must carry
+a localhost Host header. A web page open in your browser therefore cannot reach it, not even through
+DNS rebinding.
+
+Always: a request that can change something (anything but GET, HEAD, OPTIONS) that carries an Origin
+header must come from the same origin.
+
+/healthz is always open: it says only healthy or not, and Docker's healthcheck calls it without
+credentials.
+"""
+import collections
+import hashlib
+import hmac
+import html
+import json
+import threading
+import time
+import urllib.parse
+
+from fastapi import Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+
+MIN_TOKEN = 16
+COOKIE = "carolsync_session"
+COOKIE_MAX_AGE = 30 * 24 * 3600
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+OPEN = ("/healthz", "/login")
+SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+MAX_FAILURES, WINDOW_S = 5, 60.0
+
+
+def token_from_env(env):
+    t = (env.get("CAROLSYNC_TOKEN") or "").strip()
+    return t or None
+
+
+def bind_policy(host, token):
+    """(ok, reason). Refuses a short token, and any non-localhost bind without a token."""
+    if token is not None and len(token) < MIN_TOKEN:
+        return False, (f"CAROLSYNC_TOKEN is shorter than {MIN_TOKEN} characters; "
+                       "generate one with `openssl rand -hex 24`")
+    if host not in LOOPBACK and not token:
+        return False, (f"refusing to listen on {host} without CAROLSYNC_TOKEN; set it in .env, or set "
+                       "server.host to 127.0.0.1")
+    return True, None
+
+
+def session_value(token):
+    return hmac.new(token.encode(), b"carolsync-session-v1", hashlib.sha256).hexdigest()
+
+
+def host_name(host_header):
+    """'127.0.0.1:8020' -> '127.0.0.1', '[::1]:8020' -> '::1', 'Example.com' -> 'example.com'."""
+    h = (host_header or "").strip().lower()
+    if h.startswith("["):
+        return h[1:h.find("]")] if "]" in h else h
+    return h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+
+
+class Guard:
+    def __init__(self, token=None, clock=time.monotonic):
+        self.token = token
+        self.session = session_value(token) if token else None
+        self.clock = clock
+        self._failures = collections.defaultdict(collections.deque)
+        self._lock = threading.Lock()
+
+    # ---- request checks ----
+    def authenticated(self, request):
+        if not self.token:
+            return True
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer ") and hmac.compare_digest(auth[7:].strip().encode(), self.token.encode()):
+            return True
+        cookie = request.cookies.get(COOKIE, "")
+        return bool(cookie) and hmac.compare_digest(cookie.encode(), self.session.encode())
+
+    def reject(self, request):
+        """a Response refusing the request, or None to let it through."""
+        path = request.url.path
+        if path == "/healthz":
+            return None
+        if not self.token and host_name(request.headers.get("host")) not in LOOPBACK:
+            return JSONResponse({"error": "this server only answers to localhost"}, status_code=403)
+        if request.method not in SAFE_METHODS:
+            origin = request.headers.get("origin")
+            if origin is not None and urllib.parse.urlsplit(origin).netloc.lower() != \
+                    (request.headers.get("host") or "").lower():
+                return JSONResponse({"error": "cross-origin request refused"}, status_code=403)
+        if path in OPEN or self.authenticated(request):
+            return None
+        if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+            return RedirectResponse("/login", status_code=303)
+        return JSONResponse({"error": "authentication required"}, status_code=401,
+                            headers={"WWW-Authenticate": 'Bearer realm="carolsync"'})
+
+    # ---- login rate limit ----
+    def _recent(self, client):
+        q, now = self._failures[client], self.clock()
+        while q and now - q[0] > WINDOW_S:
+            q.popleft()
+        return q
+
+    def limited(self, client):
+        with self._lock:
+            q = self._recent(client)
+            return len(q) >= MAX_FAILURES, (WINDOW_S - (self.clock() - q[0])) if q else 0.0
+
+    def failed(self, client):
+        with self._lock:
+            self._recent(client).append(self.clock())
+
+    def succeeded(self, client):
+        with self._lock:
+            self._failures.pop(client, None)
+
+
+async def submitted_token(request):
+    """the token from a JSON body {"token": ...} or a form post token=..."""
+    body = await request.body()
+    if "application/json" in request.headers.get("content-type", ""):
+        try:
+            data = json.loads(body or b"{}")
+        except ValueError:
+            return None
+        t = data.get("token") if isinstance(data, dict) else None
+        return t if isinstance(t, str) else None
+    vals = urllib.parse.parse_qs(body.decode(errors="replace")).get("token")
+    return vals[0] if vals else None
+
+
+def install(app, guard):
+    """the guard middleware plus /login and /logout."""
+
+    @app.middleware("http")
+    async def _guard(request, call_next):
+        refused = guard.reject(request)
+        return refused if refused is not None else await call_next(request)
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_page(error: str = ""):
+        return HTMLResponse(LOGIN_PAGE.replace("{error}", html.escape(error[:100])))
+
+    @app.post("/login")
+    async def login(request: Request):
+        form = "application/json" not in request.headers.get("content-type", "")
+        if not guard.token:
+            return JSONResponse({"error": "authentication is off (no CAROLSYNC_TOKEN)"}, status_code=400)
+        client = request.client.host if request.client else "?"
+        limited, retry = guard.limited(client)
+        if limited:
+            return JSONResponse({"error": "too many failed logins; wait a minute"}, status_code=429,
+                                headers={"Retry-After": str(max(1, int(retry) + 1))})
+        token = await submitted_token(request)
+        if not token or not hmac.compare_digest(token.encode(), guard.token.encode()):
+            guard.failed(client)
+            if form:
+                return RedirectResponse("/login?error=Wrong+token", status_code=303)
+            return JSONResponse({"error": "wrong token"}, status_code=401)
+        guard.succeeded(client)
+        resp = RedirectResponse("/", status_code=303) if form else Response(status_code=204)
+        resp.set_cookie(COOKIE, guard.session, max_age=COOKIE_MAX_AGE, httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https", path="/")
+        return resp
+
+    @app.post("/logout")
+    def logout(request: Request):
+        form = "application/json" not in request.headers.get("content-type", "")
+        resp = RedirectResponse("/login", status_code=303) if form else Response(status_code=204)
+        resp.delete_cookie(COOKIE, path="/")
+        return resp
+
+
+LOGIN_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarolSync: sign in</title>
+<style>
+ body{font:16px system-ui,sans-serif;background:#10161c;color:#e6edf3;display:grid;place-items:center;min-height:100vh;margin:0}
+ form{background:#18212b;padding:2rem;border-radius:10px;min-width:18rem}
+ h1{font-size:1.2rem;margin:0 0 1rem} input,button{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;border-radius:6px}
+ input{border:1px solid #33414f;background:#10161c;color:inherit;margin-bottom:.8rem} button{border:0;background:#2f81f7;color:#fff;cursor:pointer}
+ .err{color:#ff7b72;min-height:1.2rem;margin:0 0 .5rem}
+</style></head>
+<body><form method="post" action="/login">
+ <h1>CarolSync</h1>
+ <p class="err">{error}</p>
+ <label for="token">Access token (CAROLSYNC_TOKEN)</label>
+ <input id="token" name="token" type="password" autocomplete="current-password" autofocus required>
+ <button type="submit">Sign in</button>
+</form></body></html>
+"""

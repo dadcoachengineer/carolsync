@@ -163,7 +163,8 @@ def test_server_section():
     d = defaults()["server"]
     assert d == {"enabled": True, "host": "127.0.0.1", "port": 8020, "stale_s": 5.0}
     _, w = cfgmod.validate(dict(MINIMAL, server={"host": "0.0.0.0"}))
-    assert len(w) == 1 and w[0].startswith("server.host: 0.0.0.0 exposes /status and /metrics")
+    assert len(w) == 1 and w[0].startswith("server.host: 0.0.0.0 listens beyond this machine; the sidecar "
+                                           "then requires CAROLSYNC_TOKEN")
     _, w = cfgmod.validate(dict(MINIMAL, server={"host": "0.0.0.0", "enabled": False}))
     assert w == []
     e = errors_of(dict(MINIMAL, server={"port": 70000}))

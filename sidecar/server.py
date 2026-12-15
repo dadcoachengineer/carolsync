@@ -1,6 +1,6 @@
 """
 HTTP status server: FastAPI on uvicorn in a background thread (server.host:server.port, default
-127.0.0.1:8020). Read-only; it never changes the pipeline.
+127.0.0.1:8020). Read-only; it never changes the pipeline. Access control: auth.py (CAROLSYNC_TOKEN).
 
   GET /healthz   200 when healthy, else 503. Body: {"ok", "checks": {name: {"ok", ...}}}
                  audio     a frame was read from upstream AND one pushed to Icecast within stale_s
@@ -17,7 +17,9 @@ import threading
 import time
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+
+import auth
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
@@ -110,9 +112,14 @@ def _esc(v):
     return str(v).replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
 
 
-def make_app(snapshot, stale_s=5.0):
-    """snapshot: callable returning a Telemetry snapshot dict."""
+def make_app(snapshot, stale_s=5.0, token=None):
+    """snapshot: callable returning a Telemetry snapshot dict. token: CAROLSYNC_TOKEN or None (see auth.py)."""
     app = FastAPI(title="CarolSync", docs_url=None, redoc_url=None, openapi_url=None)
+    auth.install(app, auth.Guard(token))
+
+    @app.get("/")
+    def root():
+        return RedirectResponse("/status", status_code=303)
 
     @app.get("/healthz")
     def healthz():

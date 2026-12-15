@@ -150,7 +150,10 @@ messages and crash tracebacks (in `exc`) are wrapped too, so every line parses.
 ### Status endpoints
 
 The sidecar serves three read-only endpoints on `127.0.0.1:8020` (set `server.host` and
-`server.port`; `server.enabled: false` turns them off):
+`server.port`; `server.enabled: false` turns them off). Without `CAROLSYNC_TOKEN` they answer
+only to localhost. With it, every endpoint except `/healthz` needs
+`Authorization: Bearer $CAROLSYNC_TOKEN`; for Prometheus, set `authorization: {credentials: ...}`
+in the scrape config.
 
 | Endpoint | What it returns |
 |---|---|
@@ -193,8 +196,11 @@ edit before using it:
 - Icecast listens on port 8010 of the host. Keep it on your LAN (don't port-forward it).
 - The sidecar talks to FPP's unauthenticated HTTP API, as every FPP integration does. It only
   enables, clears and writes the overlays named in your config; it never creates or resizes overlays.
-- The status endpoints are read-only and unauthenticated, and listen on localhost by default.
-  Bind `server.host` to a LAN address only on a trusted network (the config check warns).
+- The status endpoints listen on localhost by default and then answer only requests addressed to
+  localhost (so a web page in your browser cannot reach them by DNS rebinding). To bind
+  `server.host` to a LAN address, set `CAROLSYNC_TOKEN` (16+ characters) in `.env`; the sidecar
+  refuses to listen beyond localhost without it. The token is never logged. Use plain HTTP only
+  on your own LAN; put a TLS reverse proxy in front for anything wider.
 - Only re-stream audio you have the right to play. CarolSync re-streams locally to your own FPP.
 
 ## Limitations
