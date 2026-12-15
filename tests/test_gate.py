@@ -1,0 +1,102 @@
+"""the playlist gate: faces drive the trees only during the interstitial; the show owns them otherwise."""
+import json, os, sys, threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "sidecar"))
+import sidecar
+from sidecar import Faces
+
+MODELS = [{"Name": n, "ChannelCount": c} for n, c in
+          (("CS_Prop1", 819), ("CS_Prop2", 756), ("CS_Prop3", 756))]
+def _demo_maps_file():
+    import tempfile
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
+    from import_xlights import convert
+    lay = os.path.join(os.path.dirname(__file__), "fixtures", "demo_layout.xml")
+    one = convert(lay, {"Demo Ornament": "CS_Prop1"})["CS_Prop1"]
+    fd, path = tempfile.mkstemp(suffix=".json")
+    with os.fdopen(fd, "w") as fh:
+        json.dump({n: one for n in ("CS_Prop1", "CS_Prop2", "CS_Prop3")}, fh)
+    return path
+
+
+STATE = {"playlist": "", "status": "idle", "up": True}
+LOG = []
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def _send(self, code, body=b"{}"):
+        self.send_response(code); self.send_header("Content-Length", str(len(body))); self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if not STATE["up"]:
+            return self._send(503)
+        if self.path == "/api/overlays/models":
+            return self._send(200, json.dumps(MODELS).encode())
+        if self.path == "/api/fppd/status":
+            return self._send(200, json.dumps({"status_name": STATE["status"],
+                              "current_playlist": {"playlist": STATE["playlist"]}}).encode())
+        LOG.append(("GET", self.path)); self._send(200)
+
+    def do_PUT(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        LOG.append(("PUT", self.path, body if self.path.endswith("/state") else len(body)))
+        self._send(200)
+
+
+def setup():
+    s = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    cfg = {"fpp": {"host": f"127.0.0.1:{s.server_address[1]}",
+                   "overlays": [{"name": m["Name"], "channel_count": m["ChannelCount"]} for m in MODELS]},
+           "faces": {"maps": _demo_maps_file()}, "gate": {"playlists": ["Interstitial"]}}
+    return s, Faces(cfg)
+
+
+def states():
+    return [json.loads(l[2])["State"] for l in LOG if l[0] == "PUT" and l[1].endswith("/state")]
+
+
+def data_writes():
+    return sum(1 for l in LOG if l[0] == "PUT" and l[1].endswith("/data"))
+
+
+def test_gate_follows_playlist_and_fails_closed():
+    STATE.update(playlist="", status="idle", up=True)
+    s, f = setup()
+    # starts closed: ensure() enables, then the gate disables (sequence owns the trees)
+    assert states()[-3:] == [0, 0, 0] and not f.gate.open
+    f.show("AI", 1.0); assert data_writes() == 0
+
+    STATE.update(playlist="Interstitial", status="playing"); f.gate.check()
+    assert f.gate.open and states()[-3:] == [1, 1, 1]
+    f.show("AI", 1.0); assert data_writes() == 3
+
+    STATE.update(playlist="Christmas"); LOG.clear(); f.gate.check()   # 6 PM show starts
+    assert not f.gate.open and states() == [0, 0, 0]
+    assert sum(1 for l in LOG if l[1].endswith("/clear")) == 3
+    f.show("O", 1.0); assert data_writes() == 0
+
+    STATE.update(playlist="Interstitial"); f.gate.check(); assert f.gate.open
+    STATE["up"] = False; f.gate.check()                                # FPP unreachable -> closed
+    assert not f.gate.open
+    STATE["up"] = True
+    f.show("AI", 1.0); assert data_writes() == 0
+    s.shutdown()
+
+
+def test_reopen_rewrites_even_if_frame_unchanged():
+    STATE.update(playlist="Interstitial", status="playing", up=True)
+    s, f = setup(); f.gate.check()
+    f.show("rest", 0.0); n1 = data_writes()
+    STATE["playlist"] = "Christmas"; f.gate.check()
+    STATE["playlist"] = "Interstitial"; f.gate.check()
+    f.show("rest", 0.0)                                  # same pixels, but overlay was cleared
+    assert data_writes() == n1 + 3
+    s.shutdown()
+
+
+if __name__ == "__main__":
+    test_gate_follows_playlist_and_fails_closed(); test_reopen_rewrites_even_if_frame_unchanged(); print("ok")

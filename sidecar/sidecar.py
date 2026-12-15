@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""
+CarolSync sidecar: live lip-sync for xLights singing faces, driven by an internet radio stream.
+
+  upstream Icecast ─ffmpeg─► PCM frames ─┬─► Analyzer (separator + viseme classifier, worker thread)
+                                         │        results[frame idx] = (shape, openness)
+                                         └─► delay ring (delay_ms) ─ffmpeg─► local Icecast mount
+                                                   │ frame idx j pushed at time T
+                                                   └─► face worker fires at T + face_offset_ms:
+                                                        looks up results[j], renders one FaceRig per prop, PUT /data
+
+Sync contract
+  face_offset_ms  downstream latency (Icecast + After Hours buffer + speaker). Calibrate per install (see docs/calibration.md).
+                  Independent of delay_ms because each result stays paired with its own audio frame.
+  delay_ms        extra hold on the republished audio. Analysis budget = delay_ms + face_offset_ms,
+                  which must exceed separator latency + compute (demucs: ~2.0 s + compute).
+
+History: the prototype paired the NEWEST frame's level with the OLDEST frame's audio. Harmless at
+delay_ms 0 (the prototype setting), wrong at any other value. Fixed here.
+"""
+import os
+import queue
+import signal
+import subprocess
+import sys
+import threading
+import time
+import collections
+
+import numpy as np
+import yaml
+
+from engine import Analyzer
+from faces import FaceRig, load_maps
+from fpp import FPPClient
+from director import Director
+from icy import IcyReader, set_title
+
+RUN = True
+
+
+def log(m):
+    sys.stderr.write(time.strftime("%H:%M:%S ") + m + "\n")
+
+
+def load_cfg():
+    with open(os.environ.get("CONFIG", "/config/config.yaml")) as fh:
+        return yaml.safe_load(fh)
+
+
+def ffmpeg_pull(cfg):
+    """decoder. With upstream.metadata (default) IcyReader owns the HTTP connection and feeds
+    clean MP3 on stdin; otherwise ffmpeg pulls the URL itself (no titles)."""
+    u = cfg["upstream"]
+    if u.get("metadata", True):
+        src = ["-i", "pipe:0"]
+    else:
+        src = ["-reconnect", "1", "-reconnect_streamed", "1",
+               "-reconnect_delay_max", str(u.get("reconnect_sec", 3)), "-i", u["url"]]
+    return subprocess.Popen(
+        ["ffmpeg", "-hide_banner", "-loglevel", "warning", *src,
+         "-f", "s16le", "-acodec", "pcm_s16le", "-ar", str(u["sample_rate"]), "-ac", "2", "-"],
+        stdin=subprocess.PIPE if u.get("metadata", True) else subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=sys.stderr, bufsize=0)
+
+
+def ffmpeg_push(cfg):
+    u, r = cfg["upstream"], cfg["republish"]
+    pw = os.environ.get("ICECAST_SOURCE_PASSWORD") or r["source_pass"]
+    sink = f"icecast://{r['source_user']}:{pw}@{r['icecast_host']}:{r['icecast_port']}{r['mount']}"
+    return subprocess.Popen(
+        ["ffmpeg", "-hide_banner", "-loglevel", "warning",
+         "-f", "s16le", "-ar", str(u["sample_rate"]), "-ac", "2", "-i", "-",
+         "-acodec", "libmp3lame", "-b:a", f"{r['bitrate_kbps']}k",
+         "-content_type", "audio/mpeg", "-f", "mp3", sink],
+        stdin=subprocess.PIPE, stderr=sys.stderr, bufsize=0)
+
+
+class Gate:
+    """drive the trees ONLY while an allowed FPP playlist is playing (default: Interstitial).
+    Anything else (the 6/7 PM show, idle, FPP unreachable) -> overlays cleared and disabled, so
+    sequences own the Singing Tree channels. Fails closed. The audio stream keeps running either
+    way, so After Hours stays connected and the face_offset calibration survives the shows."""
+
+    def __init__(self, fpp, cfg):
+        g = cfg.get("gate", {})
+        self.fpp = fpp
+        self.enabled = g.get("enabled", True)
+        self.allow = set(g.get("playlists", ["Interstitial"]))
+        self.poll = float(g.get("poll_s", 1.0))
+        self.open = not self.enabled
+        self.lock = threading.Lock()
+
+    def check(self):
+        playing, pl = self.fpp.status()
+        want = bool(playing) and pl in self.allow
+        if want != self.open:
+            with self.lock:
+                self.fpp.set_enabled(want)
+                self.open = want
+            log(f"[gate] {'OPEN' if want else 'CLOSED'} (playlist={pl or '-'}, playing={playing})")
+
+    def run(self, stop):
+        while self.enabled and not stop.is_set():
+            try:
+                self.check()
+            except Exception as e:
+                log(f"[gate] {e}")
+            stop.wait(self.poll)
+
+
+class Faces:
+    """the singing props: one FaceRig per FPP overlay, written through one FPPClient."""
+
+    def __init__(self, cfg):
+        f = cfg["fpp"]
+        maps = load_maps(cfg["faces"]["maps"])
+        self.names = [o["name"] for o in f["overlays"]]
+        missing = [n for n in self.names if n not in maps]
+        if missing:
+            raise SystemExit(f"faces.maps has no face for overlay(s) {missing}; maps cover {sorted(maps)}. "
+                             "Re-run tools/import_xlights.py with --map \"<xLights model>=<overlay>\".")
+        self.fpp = FPPClient(f["host"], self.names, log=log)
+        colors = cfg["faces"].get("colors", {})
+        self.rigs = {o["name"]: FaceRig(o["name"], maps[o["name"]], colors, o.get("channel_count"))
+                     for o in f["overlays"]}
+        self.fpp.ensure({n: r.n for n, r in self.rigs.items()})
+        dcfg = dict(cfg.get("director") or {})
+        voices = dict(dcfg.get("voices") or {})
+        voices.setdefault("low", [o["name"] for o in f["overlays"] if o.get("voice") == "low"])
+        voices.setdefault("high", [o["name"] for o in f["overlays"] if o.get("voice") == "high"])
+        dcfg["voices"] = voices
+        self.director = Director(list(self.rigs), dcfg)
+        self.gate = Gate(self.fpp, cfg)
+        if self.gate.enabled:
+            self.fpp.set_enabled(False)          # start closed; the gate opens on the interstitial
+        self.t0 = time.monotonic()
+        self.song_starts = collections.deque()     # frame idx where a new ICY title begins
+
+    def show(self, shape, openness, info=None):
+        t = time.monotonic() - self.t0
+        plan = self.director.step(t, shape, openness, info)    # stateful: runs even while gated
+        with self.gate.lock:
+            if not self.gate.open:
+                return
+            self.fpp.write_all({n: rig.render(plan[n][0], plan[n][1], eyes_closed=plan[n][2], outline_k=plan[n][3])
+                                for n, rig in self.rigs.items()})
+
+    def teardown(self):
+        self.fpp.teardown()
+
+
+class MediaClock:
+    """fire time for frame j from its media position, not from when it happened to be pushed.
+    Upstream audio arrives in bursts (IcyReader reads ~1 s ICY blocks), so push times bunch up;
+    scheduling on push time made the face worker fire once per burst (~3 updates/s live).
+    anchor tracks the earliest arrival envelope (now - j*frame), with a slow leak so clock drift
+    between upstream and this host cannot accumulate; a jump > relock_s (stall, reconnect) relocks."""
+
+    def __init__(self, frame_s, leak_s_per_s=0.02, relock_s=1.5):
+        self.f, self.leak, self.relock = frame_s, leak_s_per_s * frame_s, relock_s
+        self.anchor = None
+        self.relocks = 0
+
+    def at(self, j, now):
+        a = now - j * self.f
+        if self.anchor is None or abs(a - self.anchor) > self.relock:
+            if self.anchor is not None:
+                self.relocks += 1
+            self.anchor = a
+        else:
+            self.anchor = min(self.anchor + self.leak, a)
+        return self.anchor + j * self.f
+
+
+def face_worker(faces, analyzer, q, stop, stats):
+    """in-order scheduler: every (fire_at, idx) is shown at its own fire_at (50 Hz at frame_ms 20).
+    An update is skipped only when the NEXT one is already due, i.e. we are behind.
+    (v1/v3.0 drained the queue to its newest item after each sleep, so with an offset larger than
+    one frame the faces updated once per sleep: ~2 Hz in the prototype.)"""
+    pend = collections.deque()
+    last = ("rest", 0.0, {})
+    while not stop.is_set():
+        if not pend:
+            try:
+                pend.append(q.get(timeout=0.2))
+            except queue.Empty:
+                continue
+        while True:                                   # pull in everything queued so far, in order
+            try:
+                pend.append(q.get_nowait())
+            except queue.Empty:
+                break
+        now = time.monotonic()
+        while len(pend) > 1 and pend[1][0] <= now:    # behind: skip to the newest due update
+            pend.popleft()
+            stats["skip"] = stats.get("skip", 0) + 1
+        fire_at, idx = pend[0]
+        dt = fire_at - now
+        if dt > 0:
+            time.sleep(min(dt, 0.05))                 # short slices: new items and shutdown stay live
+            continue
+        pend.popleft()
+        r = analyzer.result(idx)
+        if r is None:
+            stats["miss"] += 1
+            r = (last[0], last[1], {**last[2], "onset": False}) if len(last) > 2 else last   # no repeat beat
+        else:
+            stats["hit"] += 1
+        ss = getattr(faces, "song_starts", None)
+        if ss and idx >= ss[0]:
+            while ss and idx >= ss[0]:
+                ss.popleft()
+            r = (r[0], r[1], {**(r[2] if len(r) > 2 else {}), "song_start": True})
+        last = (r[0], r[1], {**r[2], "song_start": False}) if len(r) > 2 else r
+        try:
+            faces.show(*r)
+        except Exception as e:
+            log(f"[face] {e}")
+
+
+def main():
+    cfg = load_cfg()
+    sr = cfg["upstream"]["sample_rate"]
+    s = cfg["sync"]
+    frame_ms = s["frame_ms"]
+    fn = int(sr * frame_ms / 1000)
+    frame_bytes = fn * 2 * 2
+    delay_frames = int(s["delay_ms"] / frame_ms)
+    face_offset = s["face_offset_ms"] / 1000.0
+
+    faces = Faces(cfg)
+    analyzer = Analyzer(sr, frame_ms, cfg["analysis"], log=log)
+    budget = (s["delay_ms"] + s["face_offset_ms"]) / 1000.0
+    need = getattr(analyzer.sep, "latency_s", 0.0)
+    log(f"[run] mode={analyzer.mode} budget={budget:.1f}s separator latency={need:.1f}s + compute")
+    if budget <= need:
+        log("[run] WARNING: delay_ms + face_offset_ms is below separator latency; faces will lag. Raise delay_ms.")
+
+    ring = collections.deque()
+    faceq = queue.Queue()
+    stop = threading.Event()
+    stats = {"hit": 0, "miss": 0}
+    threading.Thread(target=face_worker, args=(faces, analyzer, faceq, stop, stats), daemon=True).start()
+    threading.Thread(target=faces.gate.run, args=(stop,), daemon=True).start()
+
+    pull, push = ffmpeg_pull(cfg), ffmpeg_push(cfg)
+    # titles: (frame idx being read when the title arrived, title). Published when that frame
+    # leaves the delay ring, so our mount's title changes with our audio, not ahead of it.
+    titles = collections.deque()
+    cur = {"idx": 0}
+    reader = None
+    if cfg["upstream"].get("metadata", True):
+        def on_title(t):
+            titles.append((cur["idx"], t))
+            log(f"[icy] upstream title @frame {cur['idx']}: {t}")
+        reader = IcyReader(cfg["upstream"]["url"], pull.stdin, on_title,
+                           reconnect_s=cfg["upstream"].get("reconnect_sec", 3), log=log)
+        reader.start()
+    r = cfg["republish"]
+    ice_pw = os.environ.get("ICECAST_SOURCE_PASSWORD") or r["source_pass"]
+
+    latest = {"t": None}
+
+    def publish_title(t, tries=12):
+        """retry with backoff (2,4,...,10 s, ~90 s total): at startup the mount does not exist until
+        the push connects. Gives up early if a newer title has superseded this one."""
+        latest["t"] = t
+        for k in range(tries):
+            if latest["t"] != t:
+                return
+            if set_title(r["icecast_host"], r["icecast_port"], r["mount"], r["source_user"], ice_pw, t):
+                log(f"[icy] now playing: {t}" + (f" (after {k} retries)" if k else ""))
+                return
+            time.sleep(min(2 * (k + 1), 10))
+        log(f"[icy] metadata update FAILED after {tries} tries: {t}")
+    log("[run] streaming")
+
+    def shutdown(*_):
+        global RUN
+        RUN = False
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
+
+    idx, next_report = 0, time.monotonic() + 60
+    clock = MediaClock(frame_ms / 1000.0)
+    try:
+        while RUN:
+            buf = pull.stdout.read(frame_bytes)
+            if not buf:
+                time.sleep(0.2)
+                continue
+            if len(buf) < frame_bytes:
+                buf += pull.stdout.read(frame_bytes - len(buf)) or b""
+                if len(buf) < frame_bytes:
+                    continue
+            stereo = np.frombuffer(buf, "<i2").reshape(-1, 2).astype(np.float32) / 32768.0
+            analyzer.feed(idx, stereo)
+            ring.append((idx, buf))
+            idx += 1
+            cur["idx"] = idx
+            if len(ring) > delay_frames:
+                j, out = ring.popleft()
+                try:
+                    push.stdin.write(out)
+                except (BrokenPipeError, OSError) as e:
+                    # v3.3 exited here (exit 0 -> docker restart -> After Hours reconnect). Respawn in place.
+                    log(f"[run] icecast push closed ({type(e).__name__}, ffmpeg rc={push.poll()}); respawning push")
+                    try:
+                        push.kill()
+                    except Exception:
+                        pass
+                    time.sleep(1.0)
+                    push = ffmpeg_push(cfg)
+                    continue
+                faceq.put((clock.at(j, time.monotonic()) + face_offset, j))
+                while titles and titles[0][0] <= j:
+                    _, t = titles.popleft()
+                    faces.song_starts.append(j)
+                    threading.Thread(target=publish_title, args=(t,), daemon=True).start()
+            if time.monotonic() > next_report:
+                tot = max(1, stats["hit"] + stats["miss"])
+                cs = list(analyzer.compute_s)
+                log(f"[stats] mode={analyzer.mode} hit={100*stats['hit']/tot:.1f}% "
+                    f"updates={stats['hit'] + stats['miss']}/min skipped={stats.get('skip', 0)} "
+                    f"backlog={analyzer.backlog_s():.1f}s compute={np.median(cs) if cs else 0:.2f}s/block "
+                    f"fpp_errors={faces.fpp.errors} write_ms p50/p95={'%.0f/%.0f' % faces.fpp.latency()} "
+                    f"gate={'open' if faces.gate.open else 'closed'} relocks={clock.relocks}")
+                stats["hit"] = stats["miss"] = stats["skip"] = 0
+                next_report = time.monotonic() + 60
+    finally:
+        stop.set()
+        if reader:
+            reader.stop.set()
+        analyzer.close()
+        for p in (pull, push):
+            try:
+                p.terminate()
+            except Exception:
+                pass
+        try:
+            faces.teardown()
+        except Exception:
+            pass
+        log("[run] stopped")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,5 @@
+numpy>=1.26
+pyyaml>=6.0
+soundfile>=0.12
+opencv-python-headless>=4.9
+pytest>=8

@@ -1,0 +1,37 @@
+# CarolSync: a local Icecast mount plus the lip-sync sidecar.
+#   cp .env.example .env && cp config.example.yaml config/config.yaml   (then edit)
+#   docker compose up -d --build
+services:
+  icecast:
+    # Debian icecast2 with burst-size 0, so FPP joins at the live edge (see icecast/icecast.xml.tmpl)
+    build: ./icecast
+    image: carolsync-icecast:latest
+    restart: unless-stopped
+    ports:
+      - "8010:8000"
+    environment:
+      ICECAST_SOURCE_PASSWORD: ${ICECAST_SOURCE_PASSWORD:?set in .env}
+      ICECAST_RELAY_PASSWORD: ${ICECAST_SOURCE_PASSWORD}
+      ICECAST_ADMIN_PASSWORD: ${ICECAST_ADMIN_PASSWORD:?set in .env}
+
+  sidecar:
+    build:
+      context: ./sidecar
+      args:
+        TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cu126}   # CPU: https://download.pytorch.org/whl/cpu
+    image: carolsync-sidecar:latest
+    restart: unless-stopped
+    depends_on: [icecast]
+    network_mode: host                 # reaches FPP on your LAN and Icecast on 127.0.0.1:8010
+    volumes:
+      - ./config:/config:ro            # config.yaml + face_maps.json
+    environment:
+      CONFIG: /config/config.yaml
+      ICECAST_SOURCE_PASSWORD: ${ICECAST_SOURCE_PASSWORD}
+    deploy:                            # GPU: remove this block on a CPU-only host (use analysis.mode: midside)
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

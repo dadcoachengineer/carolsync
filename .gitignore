@@ -1,0 +1,24 @@
+# secrets and local config: never commit
+.env
+config/*
+!config/.gitkeep
+config.yaml
+face_maps.json
+xlights_rgbeffects*.xml
+!examples/demo_layout.xml
+!tests/fixtures/demo_layout.xml
+
+# recordings and media
+*.wav
+*.mp3
+*.mp4
+*.mov
+*.ts
+*.lrc
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.egg-info/

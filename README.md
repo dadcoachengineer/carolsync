@@ -1,0 +1,176 @@
+# CarolSync
+
+Live lip-sync for xLights singing faces, driven by an internet radio stream.
+
+Sequenced shows get hand-tuned singing faces in xLights. Radio interstitials, the music
+between your sequences, usually get nothing. CarolSync listens to the stream your show plays,
+separates the vocal in real time on a GPU, and drives your singing props through FPP pixel
+overlays at 50 updates per second, a couple of seconds ahead of your speakers so the mouths
+land on the words.
+
+- **Any xLights singing face.** Import faces from your own `xlights_rgbeffects.xml`; the 10
+  Papagayo mouth shapes, eyes, outline and any submodel accents (a bow, a hat) come across as-is.
+- **Who sings what.** Tag props `voice: low` or `voice: high`; a male lead moves the low props,
+  a soprano or choir the high ones, duets and mixed choirs move everyone.
+- **Reads from the street.** Mouths close between syllables, eyes blink in breath gaps and close
+  on held notes, and during instrumentals the faces smile and pulse their outlines on the beat.
+- **Show-safe.** Faces run only while a named FPP playlist plays. Anything else (your sequenced
+  show, FPP down, a config mistake) leaves the overlays off.
+- **Song titles.** The upstream stream's now-playing title is republished on the local mount, in
+  step with the delayed audio.
+
+> Status: 0.1.0. Runs nightly on one three-tree display. A web UI for configuration and
+> monitoring is the next milestone ([roadmap](#roadmap)).
+
+## How it works
+
+```
+ radio stream ──► CarolSync host (Docker) ──────────────────────────────────────────────────┐
+   (ICY/MP3)      IcyReader ─► ffmpeg decode ─► 20 ms frames ─┬─► Demucs vocal stem ─► viseme│
+                                                              │    classifier + director     │
+                                                              │      results[frame]          │
+                                                              └─► delay ring ─► local Icecast│──► FPP After Hours ─► speakers
+                                                                                              │
+                  face worker: at media_time(frame) + face_offset_ms ─► FaceRig ─► PUT overlay│──► FPP pixel overlays ─► props
+                                                                                              │
+                  gate: polls FPP; faces only while your interstitial playlist plays          │
+ ─────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+The audio FPP plays is CarolSync's own re-stream, held back by `delay_ms`. That hold is the
+analysis budget: the vocal separator needs about 2 s of lookahead, so each face frame is
+computed before its audio leaves the box. `face_offset_ms` then covers the rest of the path to
+your speakers (Icecast, FPP's player buffer, your FM or speaker chain). See
+[docs/architecture.md](docs/architecture.md) for the design and the reasons behind it.
+
+## Requirements
+
+| | Recommended | Minimum |
+|---|---|---|
+| Host | Linux with Docker and the NVIDIA Container Toolkit | Any Docker host |
+| GPU | NVIDIA, 4 GB+ VRAM (Demucs uses ~1.5 GB; compute ~0.2 s per 1 s block on an RTX 4080) | None: `analysis.mode: midside` (CPU, works best on center-panned vocals) |
+| FPP | 8.x or later (tested on 10.5), with the After Hours plugin | |
+| Props | xLights Custom models with a Face definition of type Node Ranges | |
+| Network | Host and FPP on the same LAN | |
+
+## Quick start
+
+**1. Get the code and secrets in place**
+
+```bash
+git clone https://github.com/dadcoachengineer/carolsync && cd carolsync
+cp .env.example .env            # set two long random passwords
+cp config.example.yaml config/config.yaml
+```
+
+**2. Import your faces from xLights**
+
+```bash
+python tools/import_xlights.py /path/to/xlights_rgbeffects.xml --list
+python tools/import_xlights.py /path/to/xlights_rgbeffects.xml \
+    --map "Singing Tree 1=CS_Tree1" --map "Singing Tree 2=CS_Tree2" \
+    -o config/face_maps.json
+python tools/preview_faces.py config/face_maps.json preview.png   # every prop, every mouth
+```
+
+The name after `=` is the FPP pixel overlay model you will create in the next step. The importer
+prints each prop's channel count. Try it first on the bundled `examples/demo_layout.xml`.
+
+**3. Set up FPP:** one pixel overlay model per prop, the After Hours plugin pointed at
+`http://<carolsync-host>:8010/carolsync.mp3`, and a playlist named to match `gate.playlists`.
+Step by step: [docs/fpp-setup.md](docs/fpp-setup.md).
+
+**4. Edit `config/config.yaml`:** the four sections marked REQUIRED (`upstream.url`,
+`faces.maps`, `fpp.host`, `fpp.overlays` with channels and `voice:`).
+
+**5. Run**
+
+```bash
+docker compose up -d --build     # first build ~5-8 GB: CUDA torch + baked Demucs weights
+docker compose logs -f sidecar
+```
+
+Healthy startup:
+
+```
+[engine] demucs on cuda, align 1.0s, latency 2.0s
+[run] mode=demucs budget=4.5s separator latency=2.0s + compute
+[run] streaming
+[stats] mode=demucs hit=100.0% backlog=0.0s compute=0.21s/block updates=2875/min skipped=49 write_ms p50/p95=5/7 gate=open relocks=0
+```
+
+**6. Calibrate sync** once, standing where your audience stands: [docs/calibration.md](docs/calibration.md).
+
+CPU-only host: in `compose.yaml` remove the `deploy:` block and build with
+`TORCH_INDEX=https://download.pytorch.org/whl/cpu docker compose build`, then set
+`analysis.mode: midside`.
+
+## Reading the stats line
+
+Every 60 s the sidecar logs one `[stats]` line:
+
+| Field | Healthy | If not |
+|---|---|---|
+| `mode` | `demucs` | `midside`: Demucs was too slow (GPU contention, or CUDA not visible in the container); it retries every `fallback.retry_s` |
+| `hit` | above 98% | raise `sync.delay_ms` |
+| `updates` | ~3000/min while the gate is open | a low count with `skipped` high means the face worker is falling behind: check `write_ms` |
+| `write_ms p50/p95` | under ~15 ms | FPP or network is slow; overlays are written in parallel over keep-alive connections |
+| `gate` | `open` during your interstitial | `closed` the rest of the time, by design |
+| `relocks` | 0 to a few per hour | each is a stall or reconnect upstream; frequent relocks point at the stream or your uplink |
+
+## Tuning
+
+All knobs live in `config/config.yaml`; apply with `docker compose restart sidecar`.
+
+| Symptom | Knob |
+|---|---|
+| Mouths early or late against the speakers | `sync.face_offset_ms` (the only sync knob) |
+| Mouths jittery | `analysis.visemes.min_hold_ms` up (110 to 160) |
+| Mouths sluggish | `min_hold_ms` down, `release_ms` down |
+| Mouths open on backing vocals or noise | `analysis.visemes.gate_on` up (0.14 to 0.2) |
+| Quiet singers never open | `gate_on` down, `abs_floor` down |
+| Too few or too many closures between syllables | `director.articulation.close_ratio` up or down |
+| Wrong props sing | `director.voices.male_max_hz` / `female_min_hz`, or `mode: all` |
+| Accent submodel should light | `faces.colors.accents: {SubmodelName: [r, g, b]}` |
+
+## Security notes
+
+- The Icecast passwords live only in `.env`, which is git-ignored. Generate them; don't reuse.
+- Icecast listens on port 8010 of the host. Keep it on your LAN (don't port-forward it).
+- The sidecar talks to FPP's unauthenticated HTTP API, as every FPP integration does. It only
+  enables, clears and writes the overlays named in your config; it never creates or resizes overlays.
+- Only re-stream audio you have the right to play. CarolSync re-streams locally to your own FPP.
+
+## Limitations
+
+- Mouth shapes come from acoustics, not lyrics. On holiday pop the classifier picks the right
+  mouth group about half the time; the visible win comes from timing (opens, closures, holds).
+  Lyric-aligned mouths are on the roadmap.
+- Pitch-based voice split can't tell a tenor duet from a single tenor; everyone sings both.
+- One stream, one host, up to a handful of props per instance (tested with three).
+- Icecast 2.4's `status-json.xsl` returns characters outside Latin-1 in song titles as XML
+  entities (`&#339;`); decode them if you display the title elsewhere.
+
+## Roadmap
+
+- **0.2 hardening:** config schema validation with clear errors, hot reload of sync and director
+  settings, `/healthz` and Prometheus metrics, structured logs.
+- **0.3 web UI:** live status, face preview, config editor, a sync slider for calibration, logs.
+- **Later:** an FPP plugin page; lyric-aligned mouths from synced lyrics where available.
+
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q tests
+```
+
+Tests cover the viseme classifier on synthetic sung vowels, frame alignment with a lagged
+separator, fallback and catch-up, media-clock scheduling under bursty arrival, the director,
+the FPP client against a mock of the FPP 10.5 overlay API, the playlist gate, ICY title
+handling (against a real Icecast when `icecast2` and `ffmpeg` are installed), and the importer.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Demucs (MIT) by Meta; FPP and xLights are separate projects
+not affiliated with CarolSync.

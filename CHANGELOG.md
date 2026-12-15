@@ -1,0 +1,15 @@
+# Changelog
+
+## 0.1.0 (2026-12-14): first public release
+
+Extracted from a working home installation (three singing trees, holiday radio interstitial,
+one season of live use), generalized for any xLights face model.
+
+- Live pipeline: ICY stream -> Demucs vocal stem (GPU) -> 10-shape viseme classifier -> FPP pixel overlays at 50 fps.
+- Media-clock face scheduling: faces follow each frame's position in the audio, not network arrival bursts.
+- Director: low/high voice split by vocal pitch, syllable closures, instrumental idle pulses on beats, blinks.
+- Playlist gate: faces only while a named FPP playlist plays; fails closed.
+- Song titles: upstream ICY StreamTitle republished frame-aligned on the local mount.
+- Resilience: Demucs backlog catch-up, midside fallback with retry, push respawn, keep-alive parallel FPP writes.
+- tools/import_xlights.py: face maps from any xLights Custom model with a NodeRange face; submodels become accents.
+- tools/preview_faces.py: contact sheet of every mouth shape per prop.

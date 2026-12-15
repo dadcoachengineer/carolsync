@@ -1,0 +1,116 @@
+# CarolSync config. Copy to config.yaml and edit the four sections marked REQUIRED.
+# Timings in ms unless noted.
+
+upstream:                      # REQUIRED: the radio stream your show plays (MP3 over Icecast/Shoutcast)
+  url: "https://radio.example.com:8000/stream.mp3"
+  sample_rate: 44100
+  reconnect_sec: 3
+  metadata: true               # read the upstream ICY StreamTitle and republish it in sync with the audio
+
+republish:                     # the local Icecast mount FPP listens to (compose.yaml runs it)
+  icecast_host: "127.0.0.1"
+  icecast_port: 8010
+  mount: "/carolsync.mp3"
+  source_user: "source"
+  source_pass: "set-in-.env"   # ICECAST_SOURCE_PASSWORD from .env wins
+  bitrate_kbps: 128
+
+sync:                          # REQUIRED after install: calibrate face_offset_ms (docs/calibration.md)
+  face_offset_ms: 2000         # time from our push to your yard speakers. Typical 1500-5000.
+  delay_ms: 2500               # extra audio hold; analysis budget = delay_ms + face_offset_ms (demucs needs ~2.1 s)
+  frame_ms: 20                 # 50 face updates per second
+
+analysis:
+  mode: demucs                 # demucs (GPU, best) | midside (CPU, center-panned vocals) | energy (loudness only)
+  block_s: 1.0
+  keep_s: 30
+  demucs:
+    model: htdemucs
+    device: null               # null = cuda if available, else cpu (cpu is not real time; the fallback takes over)
+    left_s: 3.0
+    right_s: 1.0
+  midside:
+    alpha: 1.2
+  onsets:                      # beats on the full mix, for instrumental idle pulses
+    sensitivity: 1.6
+    min_gap_ms: 220
+  fallback:
+    max_backlog_s: 2.0         # this far behind: drop stale blocks and catch up
+    slow_ratio: 0.9            # switch to midside only if demucs median compute > this x block length
+    retry_s: 600               # then retry demucs after this long
+  visemes:
+    window_ms: 40
+    agc_halflife_sec: 6
+    gate_on: 0.14
+    gate_off: 0.08
+    abs_floor: 0.004
+    voiced_th: 0.42
+    min_hold_ms: 110           # raise to calm a jittery mouth, lower for crisper articulation
+    vote_ms: 100
+    min_template_score: 0.35
+    attack_ms: 30
+    release_ms: 70
+  energy:
+    floor: 0.06
+    gain: 1.0
+    gamma: 1.3
+    agc_halflife_sec: 8
+    attack_ms: 40
+    release_ms: 90
+
+faces:                         # REQUIRED: generate maps with tools/import_xlights.py (see README)
+  maps: /config/face_maps.json
+  colors:
+    outline_rgb: [10, 90, 30]
+    eyes_rgb: [170, 200, 230]
+    mouth_rgb: [255, 190, 120]
+    mouth_min_brightness: 0.45
+    accents:                   # xLights submodels to light, by name (others stay dark)
+      # Bow: [200, 0, 6]
+    blink_every_s: [3.0, 7.0]
+    blink_len_s: 0.15
+
+director:
+  voices:
+    mode: pitch                # pitch: low/high props split the leads | all: everyone sings everything
+    male_max_hz: 290           # median vocal pitch below this -> props with voice: low
+    female_min_hz: 350         # above this -> props with voice: high; in between -> everyone
+    window_ms: 2500
+    hold_ms: 1200              # a new lead must hold this long before the props switch
+    min_voicing: 0.55
+  articulation:                # close the mouth between syllables so movement reads from the street
+    enabled: true
+    close_ratio: 0.62
+    min_drop: 0.12
+    reopen_rise: 0.10
+    min_closed_ms: 60
+    max_closed_ms: 220
+    peak_halflife_ms: 150
+  idle:
+    after_s: 3.0               # no vocal this long while music plays: smile + outline pulses on beats
+    pulse_floor: 0.55
+    pulse_decay_ms: 180
+    blink_on_beat_p: 0.08
+  eyes:
+    gap_blink_p: 0.7
+    min_blink_gap_s: 1.5
+    max_blink_gap_s: 6.0
+    held_note_s: 1.0
+    held_open_min: 0.7
+
+gate:
+  enabled: true
+  playlists: ["CarolSync"]     # drive the faces ONLY while one of these FPP playlists is playing;
+  poll_s: 1.0                  # otherwise overlays are cleared and disabled. Fails closed if FPP is unreachable.
+
+fpp:                           # REQUIRED: your FPP and one pixel overlay model per singing prop
+  host: "fpp.local"
+  overlays:                    # create these in FPP (Input/Output Setup > Pixel Overlay Models) first
+    - name: "CS_Prop1"
+      start_channel: 1         # must match the prop's channels in your xLights/FPP setup
+      channel_count: 750       # nodes x 3; the importer prints it
+      voice: low               # low | high | any (pitch split; omit for any)
+    - name: "CS_Prop2"
+      start_channel: 751
+      channel_count: 750
+      voice: high
