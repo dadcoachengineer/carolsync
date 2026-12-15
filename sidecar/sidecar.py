@@ -366,8 +366,19 @@ def main():
     log("[run] streaming")
 
     def shutdown(*_):
+        """the main thread may be blocked reading the decoder: with the upstream down, IcyReader keeps
+        ffmpeg's stdin open while it retries, and Python resumes the read after this handler returns.
+        Killing the decoder makes that read return EOF, so the loop sees RUN and exits through
+        `finally`, overlay teardown included (issue #6). kill, not terminate: ffmpeg still waiting for
+        its first input bytes does not act on SIGTERM, and its output is discarded at shutdown anyway."""
         global RUN
         RUN = False
+        if reader:
+            reader.stop.set()
+        try:
+            pull.kill()
+        except OSError:
+            pass
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
 

@@ -30,6 +30,11 @@
 - `icy.decode_title()` decodes XML character escapes in song titles (`&#339;` from Icecast 2.4's
   status-json); titles CarolSync exposes are decoded.
 
+### Fixed
+
+- SIGTERM/SIGINT now stop the sidecar, with overlay teardown, while the upstream is down. It
+  previously stayed blocked reading the decoder until Docker's stop timeout killed it (#6).
+
 ## 0.1.0 (2026-12-14): first public release
 
 Extracted from a working home installation (three singing trees, holiday radio interstitial,

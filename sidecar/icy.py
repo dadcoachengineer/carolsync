@@ -72,7 +72,8 @@ class IcyReader(threading.Thread):
             try:
                 self._session()
             except BrokenPipeError:
-                self.log("[icy] decoder pipe closed; reader exiting")
+                if not self.stop.is_set():                # at shutdown the decoder is killed on purpose
+                    self.log("[icy] decoder pipe closed; reader exiting")
                 return
             except Exception as e:
                 self.log(f"[icy] upstream error: {type(e).__name__}: {e}; retry in {self.reconnect_s}s")
