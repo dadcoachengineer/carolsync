@@ -153,7 +153,13 @@ Open `http://127.0.0.1:8020/` on the sidecar host (or an SSH tunnel to it) for a
 health, the now-playing title, gate and pipeline numbers, updated every second, and a face preview:
 a neutral drawing of each prop with the mouth shape, eyes and outline it is showing, ten times a
 second. The real prop changes mouth brightness with openness, not size, and the preview does the
-same. It is for monitoring; calibrate sync by eye at the display ([docs/calibration.md](docs/calibration.md)). On another machine, set `server.host` and `CAROLSYNC_TOKEN` (see
+same. It is for monitoring; calibrate sync by eye at the display ([docs/calibration.md](docs/calibration.md)).
+
+The Sync card changes `sync.face_offset_ms` at once (0 to 10000 ms), for calibration without
+editing files. It does not write `config.yaml`: a restart goes back to the file's value, and the
+card shows both values and the line to copy in until they match. Editing `face_offset_ms` in
+`config.yaml` replaces a value set in the web UI. API: `GET`/`PUT /api/sync`
+(`{"face_offset_ms": 2150}`, `Content-Type: application/json`). On another machine, set `server.host` and `CAROLSYNC_TOKEN` (see
 [Security notes](#security-notes)); the page then asks for the token once and keeps you signed in for 30 days
 on that browser. Up to 8 browsers can watch at once.
 

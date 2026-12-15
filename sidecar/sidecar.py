@@ -37,6 +37,7 @@ from fpp import FPPClient
 from director import Director
 from icy import IcyReader, set_title
 from reload import ConfigWatcher, signature
+from sync_control import SyncControl
 from telemetry import Telemetry
 from version import __version__
 
@@ -291,8 +292,14 @@ def apply_live(new, paths, faces, analyzer, sync, separator_latency):
                 "Raise delay_ms.", level="warning")
 
 
-def start_server(cfg, tel):
-    """the status server (server.py), or None when disabled or it could not bind."""
+def apply_config(new, paths, faces, analyzer, sync, separator_latency, control):
+    """the hot-reload apply: apply_live, then tell the sync control what config.yaml now says."""
+    apply_live(new, paths, faces, analyzer, sync, separator_latency)
+    control.note_config(new, paths)
+
+
+def start_server(cfg, tel, sync=None):
+    """the status server (server.py), or None when disabled or it could not bind. sync: SyncControl."""
     s = cfg.get("server") or {}
     if not s.get("enabled", True):
         return None
@@ -307,7 +314,7 @@ def start_server(cfg, tel):
     if not ok:
         log(f"[http] {reason}. The faces keep running without the status server.", level="error")
         return None
-    srv = Server(make_app(tel.snapshot, s.get("stale_s", 5.0), token, faces=tel.faces_view), host,
+    srv = Server(make_app(tel.snapshot, s.get("stale_s", 5.0), token, faces=tel.faces_view, sync=sync), host,
                  s.get("port", 8020), log=log)
     if srv.start():
         log(f"[http] access: {'token required (CAROLSYNC_TOKEN)' if token else 'localhost only, no token'}")
@@ -396,9 +403,10 @@ def main():
     idx, next_report = 0, time.monotonic() + 60
     clock = MediaClock(frame_ms / 1000.0)
     tel.attach(analyzer=analyzer, faces=faces, clock=clock)
-    http = start_server(cfg, tel)
+    control = SyncControl(sync, s["face_offset_ms"], need, log=log)
+    http = start_server(cfg, tel, control)
     watcher = ConfigWatcher(cfgmod.config_path(), cfg, log=log,
-                            apply=lambda new, paths: apply_live(new, paths, faces, analyzer, sync, need),
+                            apply=lambda new, paths: apply_config(new, paths, faces, analyzer, sync, need, control),
                             sig=cfg_sig)
     threading.Thread(target=watcher.run, args=(stop,), name="config-watch", daemon=True).start()
     try:

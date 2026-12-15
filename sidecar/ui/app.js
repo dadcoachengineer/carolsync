@@ -188,6 +188,71 @@ function renderProps(s) {
   $("singers").textContent = d.singers ? `${d.singers}${d.mode ? ` (${d.mode})` : ""}` : "-";
 }
 
+// ---- sync slider: PUT /api/sync applies face_offset_ms at once (never written to config.yaml) ----
+
+const sync = { editing: false, state: null };
+
+function showSync(st) {
+  sync.state = st;
+  $("sync-card").hidden = false;
+  if (!sync.editing) {
+    $("sync-ms").textContent = st.face_offset_ms;
+    $("sync-range").value = st.face_offset_ms;
+    if (document.activeElement !== $("sync-input")) $("sync-input").value = st.face_offset_ms;
+  }
+  const differs = st.face_offset_ms !== st.config_face_offset_ms;
+  $("sync-src").textContent = st.source === "web" ? "(set here)" : "(from config.yaml)";
+  $("sync-note").textContent = differs
+    ? `config.yaml says ${st.config_face_offset_ms} ms; a restart goes back to it. To keep this value, set ` +
+      `face_offset_ms: ${st.face_offset_ms} under sync: in config.yaml.`
+    : "Same as config.yaml.";
+  $("sync-reset").hidden = !differs;
+  $("sync-reset").textContent = `Back to config.yaml (${st.config_face_offset_ms} ms)`;
+  $("sync-warn").hidden = st.budget_ok;
+  $("sync-warn").textContent = `delay_ms (${st.delay_ms}) + face_offset_ms is below the separator latency ` +
+    `(${st.separator_latency_ms} ms): faces will lag. Raise delay_ms in config.yaml.`;
+}
+
+async function setOffset(ms) {
+  $("sync-err").textContent = "";
+  try {
+    const r = await fetch("/api/sync", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ face_offset_ms: ms }),
+    });
+    if (r.status === 401) { window.location.assign("/login"); return; }
+    const body = await r.json();
+    if (!r.ok) { $("sync-err").textContent = body.error || `failed (${r.status})`; return; }
+    sync.editing = false;
+    showSync(body);
+  } catch (e) {
+    $("sync-err").textContent = "No connection to the sidecar; not applied.";
+  } finally {
+    sync.editing = false;
+  }
+}
+
+function clampOffset(v) {
+  const max = sync.state ? sync.state.max_ms : 10000;
+  return Math.max(0, Math.min(max, Math.round(v)));
+}
+
+function wireSync() {
+  const range = $("sync-range");
+  range.addEventListener("input", () => { sync.editing = true; $("sync-ms").textContent = range.value; });
+  range.addEventListener("change", () => setOffset(Number(range.value)));        // on release
+  $("sync-input").addEventListener("change", (e) => {
+    const v = Number(e.target.value);
+    if (e.target.value === "" || !Number.isFinite(v)) { $("sync-err").textContent = "Enter a number of milliseconds."; return; }
+    setOffset(clampOffset(v));
+  });
+  document.querySelectorAll(".nudge button").forEach((b) => b.addEventListener("click", () => {
+    if (!sync.state) return;
+    setOffset(clampOffset(sync.state.face_offset_ms + Number(b.dataset.step)));
+  }));
+  $("sync-reset").addEventListener("click", () => sync.state && setOffset(sync.state.config_face_offset_ms));
+}
+
 function render(msg) {
   const s = msg.status;
   $("version").textContent = s.version || "";
@@ -196,6 +261,7 @@ function render(msg) {
   renderTitle(s);
   renderStats(s);
   renderProps(s);
+  if (msg.sync) showSync(msg.sync);
 }
 
 function connect() {
@@ -217,4 +283,5 @@ function connect() {
   });
 }
 
+wireSync();
 connect();

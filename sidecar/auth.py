@@ -19,7 +19,8 @@ The page's static files under /ui/ (the same code as this public repo) load with
 login page can use them; the localhost rule above still applies to them.
 
 Always: a request that can change something (anything but GET, HEAD, OPTIONS) that carries an Origin
-header must come from the same origin.
+header must come from the same origin, and one to /api/ must be Content-Type: application/json, which
+another site cannot send without a CORS preflight that this server never grants.
 
 /healthz is always open: it says only healthy or not, and Docker's healthcheck calls it without
 credentials.
@@ -103,6 +104,8 @@ class Guard:
             if origin is not None and urllib.parse.urlsplit(origin).netloc.lower() != \
                     (request.headers.get("host") or "").lower():
                 return JSONResponse({"error": "cross-origin request refused"}, status_code=403)
+            if path.startswith("/api/") and "application/json" not in request.headers.get("content-type", ""):
+                return JSONResponse({"error": "send Content-Type: application/json"}, status_code=415)
         if path in OPEN or path.startswith("/ui/") or self.authenticated(request):
             return None
         if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
