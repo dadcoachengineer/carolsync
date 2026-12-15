@@ -14,6 +14,13 @@ die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 
 command -v docker >/dev/null 2>&1 || die "Docker isn't installed. Install Docker Engine first: https://docs.docker.com/engine/install/"
 docker compose version >/dev/null 2>&1 || die "Docker Compose isn't available. Install the Docker Compose plugin: https://docs.docker.com/compose/install/"
+# before anything is decided from `docker info`: a user who can't reach Docker would otherwise get the CPU build
+if ! err="$(docker info 2>&1 >/dev/null)"; then
+  case "$err" in
+    *ermission*) die "Docker is installed, but you can't use it yet. Add yourself to the docker group, then log out and in again: sudo usermod -aG docker \"\$USER\". Or run: sudo ./install.sh" ;;
+    *) die "Docker isn't running, or doesn't answer. Start it (sudo systemctl start docker) and run ./install.sh again." ;;
+  esac
+fi
 
 random_hex() {
   if command -v openssl >/dev/null 2>&1; then openssl rand -hex 16
@@ -46,12 +53,22 @@ done
 
 # 2. GPU or CPU
 gpu=no
-if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1 \
-    && docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q nvidia; then
-  gpu=yes
+if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+  if docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q nvidia; then
+    gpu=yes
+  else
+    say "Found an NVIDIA GPU, but Docker can't use it yet: install the NVIDIA Container Toolkit"
+    say "(https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html),"
+    say "then run ./install.sh again. Until then CarolSync uses the CPU build."
+  fi
 fi
 if [ "$gpu" = yes ]; then
   say "Found an NVIDIA GPU: CarolSync will use it."
+  if [ -f compose.override.yaml ] && grep -q "^# Written by install.sh: no NVIDIA GPU" compose.override.yaml; then
+    rm compose.override.yaml                        # the CPU-only override an earlier run wrote
+    [ "$(env_value TORCH_INDEX)" != "https://download.pytorch.org/whl/cpu" ] || set_env TORCH_INDEX ""
+    say "Removed the CPU-only settings an earlier run wrote."
+  fi
 elif [ -f compose.override.yaml ]; then
   say "No NVIDIA GPU found; keeping your compose.override.yaml."
 else
