@@ -38,6 +38,14 @@ every song the station plays.
   sequenced songs are never touched.
 - **Shows the song title** on your FPP radio stream, in step with the music.
 
+## Watch the setup
+
+A fresh install in about two minutes: the setup wizard, the dashboard, the FPP plugin installed from
+FPP's Plugin Manager and connected with a code, and Home Assistant over MQTT. It runs on one
+computer with a test radio station, FPP 10.5 and made-up props.
+
+https://github.com/user-attachments/assets/fead1fa2-8e5f-4787-8a38-cd91d405450e
+
 ## Is it for me?
 
 You need:
