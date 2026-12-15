@@ -204,9 +204,11 @@ function overlayPicker(p) {
   sel.setAttribute("aria-label", `FPP overlay model for ${p.name}`);
   sel.append(new Option("Choose an FPP model", ""));
   const need = p.nodes * 3;
+  const usedBy = Object.fromEntries(draft.props.filter((x) => x.name !== p.name && x.overlay).map((x) => [x.overlay, x.name]));
   for (const m of (draft.fpp && draft.fpp.models) || []) {
-    const o = new Option(m.count < need ? `${m.name} (too small)` : m.name, m.name);
-    o.disabled = m.count < need;
+    const label = m.count < need ? `${m.name} (too small)` : usedBy[m.name] ? `${m.name} (used by ${usedBy[m.name]})` : m.name;
+    const o = new Option(label, m.name);
+    o.disabled = m.count < need || !!usedBy[m.name];
     o.title = `${m.count} channels from channel ${m.start}`;
     sel.append(o);
   }
@@ -252,11 +254,12 @@ function renderProps() {
         l.htmlFor = sel.id;
         cap.append(l, sel);
       }
-      if (!p.overlay) {
-        cap.append(el("span", chosen(p.name) ? "No FPP model has this name: pick the one that lights it."
+      const c = chosen(p.name);
+      if (!p.overlay && !(c && c.overlay)) {
+        cap.append(el("span", c ? "No FPP model has this name: pick the one that lights it."
           : "No FPP model has this name. Tick it to pick one, or add one in FPP (Input/Output Setup > Pixel Overlay Models).", "warn small"));
       }
-      else if (!p.overlay.fits) cap.append(el("span", `FPP model ${p.overlay.name} is smaller than this prop. Make it match the prop in xLights.`, "warn small"));
+      else if (p.overlay && !p.overlay.fits) cap.append(el("span", `FPP model ${p.overlay.name} is smaller than this prop. Make it match the prop in xLights.`, "warn small"));
     } else {
       cap.append(el("span", p.reason || "Can't be used.", "muted small"));
     }
@@ -270,7 +273,8 @@ function renderProps() {
   if (dup) say($("layout-result"), "Two props use the same FPP model. Give each its own.", "err");
 }
 
-// Accents (a bow, a hat): one color per name, as faces.colors.accents keeps them. Without one they stay dark.
+// Accents (a bow, a hat): one color per name, as faces.colors.accents keeps them; Off leaves one dark.
+// The importer already leaves out submodels made only of face parts, so what is listed here is lit by default.
 function renderAccents() {
   const names = [...new Set(draft.props.flatMap((c) => (layoutProps.find((p) => p.name === c.name) || {}).accents || []))].sort();
   const box = $("accents");
@@ -278,16 +282,24 @@ function renderAccents() {
   const list = $("accent-list");
   list.replaceChildren();
   for (const name of names) {
-    if (!draft.accents[name]) draft.accents[name] = ACCENT_DEFAULT;
-    const input = el("input");
-    input.type = "color";
-    input.id = `accent-${names.indexOf(name)}`;
-    input.value = draft.accents[name];
-    input.addEventListener("input", () => { draft.accents[name] = input.value; });
-    const label = el("label", name);
-    label.htmlFor = input.id;
+    if (!(name in draft.accents)) draft.accents[name] = ACCENT_DEFAULT;
+    const i = names.indexOf(name);
+    const lit = el("input");
+    lit.type = "checkbox"; lit.id = `accent-lit-${i}`; lit.checked = draft.accents[name] !== null;
+    const color = el("input");
+    color.type = "color"; color.id = `accent-${i}`;
+    color.value = draft.accents[name] || ACCENT_DEFAULT;
+    color.disabled = !lit.checked;
+    color.setAttribute("aria-label", `${name} color`);
+    lit.addEventListener("change", () => {
+      color.disabled = !lit.checked;
+      draft.accents[name] = lit.checked ? color.value : null;
+    });
+    color.addEventListener("input", () => { draft.accents[name] = color.value; });
+    const label = el("label", `${name}: lit`);
+    label.htmlFor = lit.id;
     const row = el("div", null, "row");
-    row.append(input, label);
+    row.append(lit, label, color);
     list.append(row);
   }
 }
@@ -400,7 +412,7 @@ $("finish").addEventListener("click", async () => {
 
 function usedAccents() {                           // only the accents of props still ticked
   const names = new Set(draft.props.flatMap((c) => (layoutProps.find((p) => p.name === c.name) || {}).accents || []));
-  return Object.fromEntries(Object.entries(draft.accents).filter(([n]) => names.has(n)));
+  return Object.fromEntries(Object.entries(draft.accents).filter(([n, c]) => names.has(n) && c));
 }
 
 function nextSteps() {                             // what FPP needs, which the wizard doesn't change

@@ -4,8 +4,9 @@
 Each singing prop needs, in xLights, a face definition (Faces tab) of type "Node Ranges" or "Single
 Nodes" (Mouth-AI ... Mouth-rest, Eyes-Open, Eyes-Closed, FaceOutline), on a Custom, Matrix or Tree
 model with RGB pixels. A vendor prop downloaded through xLights is a Custom model with its face
-already defined. Any other submodels on the model (a bow, a hat, a nose) are exported as named
-accents that can be given their own color. Faces drawn with picture files ("Matrix" faces) can't be
+already defined. Any other submodels on the model (a bow, a hat, a nose), except ones made only of the
+face's own nodes (an "Eyes Open" submodel, say), are exported as named accents that can be given
+their own color. Faces drawn with picture files ("Matrix" faces) can't be
 lip-synced node by node and are refused.
 
   list faces:   import_xlights.py xlights_rgbeffects.xml --list

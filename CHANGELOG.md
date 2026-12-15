@@ -74,6 +74,10 @@ config hit one of the fixes below (a reversed node range; `male`/`female` voice 
   saving, it says which stream address FPP's After Hours plugin should play and that the chosen
   playlist has to start it. When no prop's name matches an FPP overlay model, it says to tick each
   prop and pick its model.
+- Importer and setup wizard: a submodel made only of face parts (vendor models often name `Eyes
+  Open` or `Mouth Open` as submodels) is no longer an accent, so it can't paint over the eyes and
+  mouth. Each accent in the wizard has a Lit switch; Off leaves it dark. FPP models another prop
+  already uses are marked in the wizard's pickers (#49).
 - The sidecar image builds on 64-bit ARM hosts (Raspberry Pi 5, Apple Silicon): Demucs's `sphn`
   dependency has no Linux ARM wheels, so those builds now install a compiler and the Opus headers
   for it, and remove them again. x86-64 images are unchanged (#37).

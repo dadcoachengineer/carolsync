@@ -3,7 +3,8 @@
 Each singing prop needs, in xLights, a face definition (Faces tab) of type "Node Ranges" or "Single
 Nodes" (Mouth-AI ... Mouth-rest, Eyes-Open, Eyes-Closed, FaceOutline), on a Custom, Matrix or Tree
 model with RGB pixels. A vendor prop downloaded through xLights is a Custom model with its face
-already defined. Any other submodels on the model (a bow, a hat, a nose) become named accents that
+already defined. Any other submodels on the model (a bow, a hat, a nose), except ones made only of
+face nodes, become named accents that
 can be given their own color. Faces drawn with picture files ("Matrix" faces) can't be lip-synced
 node by node and are refused.
 
@@ -195,11 +196,13 @@ def build(model, face, overlay=None):
     nodes = max(p[0] for p in geom["pts"])
     parts = face_nodes(model, face, nodes)
     accents = {}
+    on_face = {n for v in parts.values() for n in parse_range_list(v)}
     for sm in model.iter("subModel"):
-        rng = ranges(n for k, v in sorted(sm.attrib.items()) if k.startswith("line") and v
-                     for n in parse_range_list(v))
-        if rng and rng != parts["FaceOutline"] and sm.get("type", "ranges") == "ranges":
-            accents[sm.get("name")] = rng
+        sub = {n for k, v in sorted(sm.attrib.items()) if k.startswith("line") and v for n in parse_range_list(v)}
+        # a submodel that only names face parts (an outline, "Eyes Open", "Mouth O") is not an accent:
+        # colored, it would paint over the eyes and mouth
+        if sub and not sub <= on_face and sm.get("type", "ranges") == "ranges":
+            accents[sm.get("name")] = ranges(sub)
     return {"xlights_model": name, "face": face.get("Name"), "nodes": nodes,
             "outline": parts["FaceOutline"], "eyes_open": parts["Eyes-Open"], "eyes_closed": parts["Eyes-Closed"],
             "mouth": {s: parts[f"Mouth-{s}"] for s in SHAPES}, "accents": accents, "geom": geom}

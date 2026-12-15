@@ -17,8 +17,9 @@ The link signs you in by itself; the code after `#` never leaves your browser. T
 every network address of the host (`CAROLSYNC_SETUP_HOST` and `CAROLSYNC_SETUP_PORT` change that)
 and answers only with the code.
 
-It asks for the radio stream, FPP, your xLights layout file (and a color for each accent, such as a
-bow or a hat, which otherwise stays dark), voices and the playlist, checking each answer as you go: it listens to the stream, reads FPP's overlay models and playlists (it never
+It asks for the radio stream, FPP, your xLights layout file (and, for each accent such as a bow or a
+hat, whether it lights and in what color), voices and the playlist, checking each answer as you go:
+it listens to the stream, reads FPP's overlay models and playlists (it never
 changes FPP), and draws each prop from the face in your layout. **Save and start** runs the same
 checks as `check.py`, then writes `config.yaml`, `face_maps.json` and `token` to the config folder
 and starts CarolSync. From then on the page listens on your network with a new access code, shown once

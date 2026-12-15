@@ -145,8 +145,20 @@ def test_rgb_string_types_are_accepted(tmp_path):
 
 
 def test_accent_submodels_are_normalized_and_skip_the_outline(tmp_path):
-    extra = ('<subModel name="Bow" type="ranges" line0="3-2" line1="1"/>'
+    extra = ('<subModel name="Bow" type="ranges" line0="9-8" line1="7"/>'
              '<subModel name="Ring" type="ranges" line0="6"/>'
-             '<subModel name="Odd" type="subbuffer" line0="1"/>')
-    f = one(tmp_path, model('DisplayAs="Custom" CustomModel="1,2,3;4,5,6"', extra=extra))
-    assert f["accents"] == {"Bow": "1-3"}
+             '<subModel name="Odd" type="subbuffer" line0="7"/>')
+    f = one(tmp_path, model('DisplayAs="Custom" CustomModel="1,2,3;4,5,6;7,8,9"', extra=extra))
+    assert f["accents"] == {"Bow": "7-9"}
+
+
+def test_submodels_made_only_of_face_parts_are_not_accents(tmp_path):
+    """vendor models often name their eyes and mouth as submodels too; colored as accents, they
+    would paint over the face (field report on v0.4.0-rc.2)"""
+    extra = ('<subModel name="Eyes Open" type="ranges" line0="4"/>'
+             '<subModel name="Eyes Closed" type="ranges" line0="5"/>'
+             '<subModel name="Mouth Open" type="ranges" line0="3,1-2"/>'
+             '<subModel name="Whole Face" type="ranges" line0="1-6"/>'
+             '<subModel name="Hat" type="ranges" line0="6-8"/>')
+    f = one(tmp_path, model('DisplayAs="Custom" CustomModel="1,2,3;4,5,6;7,8,9"', extra=extra))
+    assert f["accents"] == {"Hat": "6-8"}          # partly outline, partly not: still its own part
