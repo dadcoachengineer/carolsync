@@ -26,6 +26,7 @@ Up to 8 browsers can have the page open at once.
 | Sync | The running `face_offset_ms`, with a slider and nudge buttons (below) |
 | Pipeline | Mode, hit rate this minute, face updates, skipped, backlog, compute per block, FPP write times and errors, relocks, uptime |
 | Props | A face preview per prop and a table of its shape, openness, eyes and lit state |
+| Logs | The last 500 log lines, live, with level, tag and text filters (below) |
 | Config editor | `config.yaml` as text, with Check and Save (below) |
 
 Status updates once a second; the face preview ten times a second. The preview is a neutral
@@ -42,6 +43,20 @@ the sound: add. After the sound: subtract. The walkthrough is [calibration.md](c
 It never writes `config.yaml`. A restart goes back to the file's value, so the card shows both
 values and the line to copy until they match. The last change wins: editing `face_offset_ms` in
 `config.yaml` (by hand or in the editor below) replaces a value set with the slider.
+
+## Logs
+
+The Logs card shows the sidecar's recent log lines (the last 500, the newest 200 when the page
+opens) as they happen. Filter by level, by tag (`[icy]`, `[fpp]`, `[config]`, ...) or by text; Pause
+holds new lines back and counts them. Scrolled up, the view stays where you are; at the bottom, it
+follows new lines.
+
+Secrets are replaced by `********` before a line is kept for the page: `ICECAST_SOURCE_PASSWORD`,
+`ICECAST_ADMIN_PASSWORD`, `republish.source_pass` and `CAROLSYNC_TOKEN`, also in URL-encoded form.
+This applies to the web UI only; `docker compose logs` is unchanged.
+
+ffmpeg's own messages appear here only with `LOG_FORMAT=json`. With the default human format they go
+straight to the container's stderr, so read them with `docker compose logs sidecar`.
 
 ## Config editor
 
@@ -90,7 +105,8 @@ a token is set). Writes must be `Content-Type: application/json`.
 
 | Endpoint | Does |
 |---|---|
-| `GET /events` | Server-Sent Events: `status` once a second, `faces` ten times a second |
+| `GET /events` | Server-Sent Events: `status` once a second, `faces` ten times a second, `log` with new log lines |
+| `GET /api/logs?since=N` | Log lines after sequence number `N` (the newest 200 without `since`), secrets masked |
 | `GET /api/sync`, `PUT /api/sync` | Read or set the running offset: `{"face_offset_ms": 2150}` |
 | `GET /api/config` | `config.yaml` as text (password masked), its `hash`, and whether saving is possible |
 | `POST /api/config/check` | `{"text": ...}`: the check result, with `live` and `restart` lists |

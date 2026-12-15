@@ -156,7 +156,8 @@ messages and crash tracebacks (in `exc`) are wrapped too, so every line parses.
 
 Open `http://127.0.0.1:8020/` on the sidecar host (or through an SSH tunnel) for a live status page:
 health, the now-playing title, gate and pipeline numbers, a face preview of every prop, a sync
-slider for calibration, and a config editor that checks `config.yaml` before saving. From another
+slider for calibration, a live log tail, and a config editor that checks `config.yaml` before
+saving. From another
 machine, set `server.host` and `CAROLSYNC_TOKEN` (see [Security notes](#security-notes)).
 Details, and how to let the editor save: [docs/web-ui.md](docs/web-ui.md).
 

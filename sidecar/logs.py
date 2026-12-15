@@ -9,10 +9,15 @@ Sidecar logging. Messages carry a [tag] prefix: [run] [config] [engine] [fpp] [i
                               ffmpeg's own stderr and uncaught tracebacks are wrapped too, so every
                               line parses.
 
+tail keeps the last TAIL_LINES records for the web UI's log tail, with secrets (redact()) replaced
+by ******** first. It sees every record that goes through log() and uvicorn's [http] records; in the
+human format ffmpeg writes straight to stderr, so its lines reach the tail only with LOG_FORMAT=json.
+
 log(msg) keeps the plain call style the modules use (engine, fpp and icy take any one-argument
 callable, so tests can pass list.append). The level comes from the caller when given, otherwise
 from LEVELS below, otherwise info.
 """
+import collections
 import datetime
 import json
 import logging
@@ -23,6 +28,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.parse
 
 FORMATS = ("human", "json")
 
@@ -46,6 +52,8 @@ _logger.propagate = False
 _logger.setLevel(logging.INFO)
 _handler = None
 _format = "human"
+TAIL_LINES = 500
+MASK = "********"
 
 
 def split_tag(m):
@@ -80,6 +88,70 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(out, ensure_ascii=False, default=str)
 
 
+class Tail(logging.Handler):
+    """the last `size` records as dicts {seq, ts, level, tag, msg[, exc]}, secrets masked. Thread safe."""
+
+    def __init__(self, size=TAIL_LINES):
+        super().__init__()
+        self.lines = collections.deque(maxlen=size)
+        self.seq = 0
+        self.secrets = set()
+        self._tail_lock = threading.Lock()
+
+    def redact(self, *values):
+        """mask these values (and their URL-encoded form) in lines from now on. Ignores short or empty ones."""
+        with self._tail_lock:
+            for v in values:
+                v = "" if v is None else str(v)
+                if len(v) >= 4:
+                    self.secrets.add(v)
+                    self.secrets.add(urllib.parse.quote(v, safe=""))
+
+    def _mask(self, s):
+        for v in sorted(self.secrets, key=len, reverse=True):
+            s = s.replace(v, MASK)
+        return s
+
+    def emit(self, record):
+        try:
+            m = record.getMessage()
+            hint = getattr(record, "tail_tag", None)
+            if hint and not m.startswith(f"[{hint}] "):
+                m = f"[{hint}] {m}"
+            tag, body = split_tag(m)
+            exc = "".join(traceback.format_exception(*record.exc_info)).rstrip() if record.exc_info else None
+            with self._tail_lock:
+                self.seq += 1
+                entry = {"seq": self.seq, "ts": round(record.created, 3), "level": record.levelname.lower(),
+                         "tag": tag, "msg": self._mask(body)}
+                if exc:
+                    entry["exc"] = self._mask(exc)
+                self.lines.append(entry)
+        except Exception:                             # logging must never take the caller down
+            self.handleError(record)
+
+    def since(self, seq=0, limit=None):
+        """lines with a sequence number above seq (the newest `limit` of them)."""
+        with self._tail_lock:
+            out = [e for e in self.lines if e["seq"] > seq]
+        return out[-limit:] if limit else out
+
+
+class _TailTag(logging.Filter):
+    """marks uvicorn records for the tail without touching the record the stream handler formats."""
+
+    def filter(self, record):
+        record.tail_tag = "http"
+        return True
+
+
+tail = Tail()
+
+
+def redact(*values):
+    tail.redact(*values)
+
+
 class _TagRecords(logging.Filter):
     """prefix records from other libraries (uvicorn) with our [tag]."""
 
@@ -111,6 +183,9 @@ def setup(env=None, stream=None):
     _format = "human" if bad else want
     if _handler is not None:
         _logger.removeHandler(_handler)
+    if tail not in _logger.handlers:
+        _logger.addHandler(tail)
+    redact(env.get("ICECAST_SOURCE_PASSWORD"), env.get("ICECAST_ADMIN_PASSWORD"), env.get("CAROLSYNC_TOKEN"))
     fmt = JsonFormatter() if _format == "json" else HumanFormatter()
     _handler = logging.StreamHandler(stream or _Stderr())
     _handler.setFormatter(fmt)
@@ -123,6 +198,9 @@ def setup(env=None, stream=None):
     uh.addFilter(_TagRecords("http"))
     uh.carolsync = True
     uv.addHandler(uh)
+    if not any(isinstance(h, Tail) for h in uv.handlers):
+        uv.addFilter(_TailTag())
+        uv.addHandler(tail)
     uv.propagate = False
     uv.setLevel(logging.WARNING)
     if _format == "json":

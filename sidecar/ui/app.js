@@ -349,6 +349,75 @@ function wireConfig() {
   window.addEventListener("beforeunload", (e) => { if (cfg.hash !== null && cfgDirty()) e.preventDefault(); });
 }
 
+// ---- log tail: "log" events (the server masks secrets before they get here) ----
+
+const LEVELS = { debug: 0, info: 1, warning: 2, error: 3, critical: 4 };
+const logs = { lines: [], tags: new Set(), held: 0 };
+
+function logMatches(e) {
+  const min = LEVELS[$("log-level").value] ?? 1;
+  const tag = $("log-tag").value;
+  const q = $("log-filter").value.trim().toLowerCase();
+  return (LEVELS[e.level] ?? 1) >= min && (!tag || e.tag === tag)
+    && (!q || `${e.tag || ""} ${e.msg}`.toLowerCase().includes(q));
+}
+
+function logLine(e) {
+  const d = el("div", null, `l lv-${e.level}`);
+  const time = new Date(e.ts * 1000).toLocaleTimeString([], { hour12: false });
+  d.append(el("span", `${time} `, "t"), el("span", `${e.tag ? `[${e.tag}] ` : ""}${e.msg}`));
+  if (e.exc) {
+    const det = el("details");
+    det.append(el("summary", "traceback"), el("pre", e.exc));
+    d.append(det);
+  }
+  return d;
+}
+
+function atBottom(box) { return box.scrollHeight - box.scrollTop - box.clientHeight < 40; }
+
+function logRender() {
+  const box = $("log");
+  const shown = logs.lines.filter(logMatches);
+  box.replaceChildren(...shown.map(logLine));
+  box.scrollTop = box.scrollHeight;
+  logs.held = 0;
+  $("log-count").textContent = `${shown.length} of ${logs.lines.length} lines`;
+}
+
+function logTags(lines) {
+  let added = false;
+  for (const e of lines) if (e.tag && !logs.tags.has(e.tag)) { logs.tags.add(e.tag); added = true; }
+  if (!added) return;
+  const sel = $("log-tag"), cur = sel.value;
+  sel.replaceChildren(el("option", "all"), ...[...logs.tags].sort().map((t) => el("option", t)));
+  sel.options[0].value = "";
+  sel.value = cur;
+}
+
+function logAdd(lines) {
+  $("log-card").hidden = false;
+  logs.lines.push(...lines);
+  if (logs.lines.length > 500) logs.lines.splice(0, logs.lines.length - 500);
+  logTags(lines);
+  if ($("log-pause").checked) {
+    logs.held += lines.length;
+    $("log-count").textContent = `paused, ${logs.held} new`;
+    return;
+  }
+  const box = $("log");
+  const follow = atBottom(box);
+  for (const e of lines) if (logMatches(e)) box.append(logLine(e));
+  while (box.childElementCount > 500) box.firstElementChild.remove();
+  if (follow) box.scrollTop = box.scrollHeight;
+  $("log-count").textContent = `${box.childElementCount} of ${logs.lines.length} lines`;
+}
+
+function wireLogs() {
+  for (const id of ["log-level", "log-tag", "log-pause"]) $(id).addEventListener("change", logRender);
+  $("log-filter").addEventListener("input", logRender);
+}
+
 function render(msg) {
   const s = msg.status;
   $("version").textContent = s.version || "";
@@ -362,7 +431,11 @@ function render(msg) {
 
 function connect() {
   const es = new EventSource("/events");
-  es.addEventListener("open", () => { $("conn").textContent = ""; });
+  es.addEventListener("open", () => {
+    $("conn").textContent = "";
+    logs.lines = []; $("log").replaceChildren();          // each connection resends the recent lines
+  });
+  es.addEventListener("log", (e) => logAdd(JSON.parse(e.data).lines));
   es.addEventListener("status", (e) => render(JSON.parse(e.data)));
   es.addEventListener("faces", (e) => { const f = JSON.parse(e.data); renderProps({ props: f.props, director: f.director }); });
   es.addEventListener("error", async () => {
@@ -381,4 +454,5 @@ function connect() {
 
 wireSync();
 wireConfig();
+wireLogs();
 connect();

@@ -317,7 +317,7 @@ def start_server(cfg, tel, sync=None, editor=None):
         log(f"[http] {reason}. The faces keep running without the status server.", level="error")
         return None
     srv = Server(make_app(tel.snapshot, s.get("stale_s", 5.0), token, faces=tel.faces_view, sync=sync,
-                          editor=editor), host,
+                          editor=editor, tail=logs.tail), host,
                  s.get("port", 8020), log=log)
     if srv.start():
         log(f"[http] access: {'token required (CAROLSYNC_TOKEN)' if token else 'localhost only, no token'}")
@@ -330,6 +330,7 @@ def main():
     log(f"[run] CarolSync {__version__}")
     cfg_sig = signature(cfgmod.config_path())
     cfg = load_cfg()
+    logs.redact(cfg["republish"].get("source_pass"))       # the web UI's log tail masks it
     sr = cfg["upstream"]["sample_rate"]
     s = cfg["sync"]
     frame_ms = s["frame_ms"]
