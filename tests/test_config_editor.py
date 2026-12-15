@@ -170,6 +170,96 @@ def test_save_a_new_password(setup):
     assert 'source_pass: "another-secret-value"' in path.read_text() and PASSWORD not in path.read_text()
 
 
+MASKED = f"source_pass: {SECRET_MASK}"
+
+
+@pytest.mark.parametrize("masked_line", [
+    MASKED,                                                    # hint comment deleted
+    MASKED + "  # my note",                                     # hint comment replaced
+    MASKED + "  # hidden by the web UI; leave this line as is to keep the current value  ",  # trailing spaces
+    "source_pass: '********'",
+    "source_pass: ********",
+])
+def test_save_restores_the_password_however_the_comment_was_edited(setup, masked_line):
+    """only the mask has to survive: a deleted or edited hint comment must not save ******** as the password."""
+    ed, path, _ = setup
+    r0 = ed.read()
+    line = next(l for l in r0["text"].splitlines() if l.strip().startswith("source_pass:"))
+    text = edit(r0["text"], line, "  " + masked_line)
+    text = edit(text, "face_offset_ms: 2000", "face_offset_ms: 2150")
+    r = ed.save(text, r0["hash"])
+    assert r["saved"] is True
+    disk = path.read_text()
+    assert f'source_pass: "{PASSWORD}"' in disk and "********" not in disk
+
+
+def test_save_refuses_the_mask_when_there_is_no_password_to_restore(setup):
+    ed, path, _ = setup
+    no_pw = "\n".join(l for l in TEXT.splitlines() if "source_pass" not in l) + "\n"
+    path.write_text(no_pw)
+    r0 = ed.read()
+    text = edit(r0["text"], "republish:\n", f"republish:\n  {MASKED}\n")
+    r = ed.save(text, r0["hash"])
+    assert r["saved"] is False and any("still the editor's mask" in e for e in r["errors"])
+    assert path.read_text() == no_pw
+
+
+def test_read_refuses_a_commented_out_password(setup):
+    ed, path, _ = setup
+    path.write_text(TEXT.replace("republish:\n", "republish:\n  # source_pass: an-old-password-value\n"))
+    with pytest.raises(EditorError) as e:
+        ed.read()
+    assert e.value.status == 409 and "commented-out source_pass" in str(e.value)
+
+
+def test_read_refuses_a_password_set_through_an_anchor(setup):
+    ed, path, _ = setup
+    text = TEXT.replace(f'source_pass: "{PASSWORD}"', "source_pass: *pw").replace(
+        "republish:\n", f"x_note: &pw {PASSWORD}\nrepublish:\n")
+    path.write_text(text)
+    with pytest.raises(EditorError) as e:
+        ed.read()
+    assert e.value.status == 409
+
+
+@pytest.mark.parametrize("call", ["check", "save"])
+def test_yaml_aliases_are_refused_without_expanding_them(setup, call):
+    """nested aliases expand exponentially on load: refused from the event stream, before any load."""
+    import time
+    ed, path, _ = setup
+    bomb = "a: &a [x, x, x, x, x, x, x, x, x]\n" + "".join(
+        f"{chr(98 + i)}: &{chr(98 + i)} [{', '.join(['*' + chr(97 + i)] * 9)}]\n" for i in range(9))
+    t = time.monotonic()
+    with pytest.raises(EditorError) as e:
+        ed.check(bomb) if call == "check" else ed.save(bomb, digest(TEXT))
+    assert e.value.status == 422 and "anchors and aliases" in str(e.value)
+    assert time.monotonic() - t < 1.0 and path.read_text() == TEXT
+
+
+def test_backup_keeps_the_config_file_permissions(setup):
+    ed, path, _ = setup
+    os.chmod(path, 0o600)
+    (path.parent / "config.yaml.bak").write_text("old")
+    os.chmod(path.parent / "config.yaml.bak", 0o644)          # an older, looser backup
+    r0 = ed.read()
+    assert ed.save(edit(r0["text"], "face_offset_ms: 2000", "face_offset_ms: 2150"), r0["hash"])["saved"]
+    assert stat.S_IMODE(os.stat(path.parent / "config.yaml.bak").st_mode) == 0o600
+
+
+def test_save_refuses_a_config_the_sidecar_would_not_load(setup):
+    """no source_pass and no ICECAST_SOURCE_PASSWORD: config.load refuses it, so the editor must too."""
+    ed, path, _ = setup
+    r0 = ed.read()
+    line = next(l for l in r0["text"].splitlines() if l.strip().startswith("source_pass:"))
+    no_pw = edit(r0["text"], "republish:\n" + line + "\n", "")              # the whole section goes
+    r = ed.save(no_pw, r0["hash"])
+    assert r["saved"] is False and any(e.startswith("republish.source_pass: no Icecast source password")
+                                       for e in r["errors"])
+    assert path.read_text() == TEXT
+    ed.env = {"ICECAST_SOURCE_PASSWORD": "from-the-environment"}
+    assert ed.save(no_pw, r0["hash"])["saved"] is True
+
+
 def test_save_refuses_errors(setup):
     ed, path, _ = setup
     r0 = ed.read()

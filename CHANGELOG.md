@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Config editor (#23):
+  - Saving after editing or deleting the comment on the masked `source_pass` line wrote the
+    literal `********` as the Icecast password. The masked value is now restored however the comment
+    changed, and a `********` with no password to restore is refused.
+  - A commented-out `# source_pass:` line or a password set through a YAML anchor reached the
+    browser; the editor now refuses to open such a file.
+  - `config.yaml.bak` is created with the config file's permissions (it holds the password too).
+  - Save refuses a config with no Icecast password anywhere, as the sidecar would refuse to load it.
+  - YAML anchors and aliases are refused, and checks run off the server's event loop, so a small
+    nested-alias text can no longer stall the status server.
+
 ## 0.3.0 (2026-12-14): web UI
 
 Pipeline, sync and face rendering are unchanged. Upgrading from 0.2.0: [docs/upgrading.md](docs/upgrading.md).

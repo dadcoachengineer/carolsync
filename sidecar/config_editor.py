@@ -27,6 +27,12 @@ MAX_BYTES = 256 * 1024
 SECRET_MASK = '"********"'
 _SECRET_LINE = re.compile(r"^(?P<lead>[ \t]*source_pass[ \t]*:[ \t]*)(?P<value>[^#\s][^\n]*?)[ \t]*$", re.M)
 MASK_NOTE = "  # hidden by the web UI; leave this line as is to keep the current value"
+# a source_pass line still holding the mask, whatever happened to the hint comment after it
+_MASKED_LINE = re.compile(r"^(?P<lead>[ \t]*source_pass[ \t]*:[ \t]*)(?:\"\*{8}\"|'\*{8}'|\*{8})(?:[ \t]+#[^\n]*)?[ \t]*$",
+                          re.M)
+_COMMENTED_SECRET = re.compile(r"^[ \t]*#[ \t]*source_pass[ \t]*:[ \t]*\S", re.M)
+STILL_MASKED = ("republish.source_pass: still the editor's mask ******** and there is no password in config.yaml "
+                "to put back. Type the password, or delete the line to use ICECAST_SOURCE_PASSWORD from .env")
 
 
 class EditorError(Exception):
@@ -82,14 +88,13 @@ class ConfigEditor:
         return _SECRET_LINE.sub(lambda m: m.group("lead") + SECRET_MASK + MASK_NOTE, text)
 
     def _unmask(self, text, disk):
-        """lines still holding the mask get the value from the file on disk back."""
+        """lines still holding the mask get the value from the file on disk back. Only the mask has to
+        stay: the hint comment after it may be edited or deleted."""
         originals = [m.group("value") for m in _SECRET_LINE.finditer(disk)]
         if not originals:
             return text
         it = iter(originals)
-        line = re.compile(r"^(?P<lead>[ \t]*source_pass[ \t]*:[ \t]*)" + re.escape(SECRET_MASK + MASK_NOTE) + r"$",
-                          re.M)
-        return line.sub(lambda m: m.group("lead") + next(it, originals[-1]), text)
+        return _MASKED_LINE.sub(lambda m: m.group("lead") + next(it, originals[-1]), text)
 
     @staticmethod
     def _bare(secrets):
@@ -107,16 +112,23 @@ class ConfigEditor:
     def read(self):
         text = self._disk()
         masked = self._mask(text)
-        if _source_pass(text) not in (None, "") and _source_pass(masked) != SECRET_MASK.strip('"'):
+        hidden = _source_pass(text) in (None, "") or (
+            _source_pass(masked) == SECRET_MASK.strip('"')
+            and not any(s in masked for s in self._bare(self._secrets(text))))      # e.g. via a YAML anchor
+        if not hidden:
             raise EditorError("config.yaml holds the Icecast source password in a form the editor cannot hide. "
                               "Move it to ICECAST_SOURCE_PASSWORD in .env (and delete republish.source_pass) to "
                               "use the editor.", 409)
+        if _COMMENTED_SECRET.search(text):
+            raise EditorError("config.yaml has a commented-out source_pass line, which may hold an old password "
+                              "the editor cannot hide. Delete that line to use the editor.", 409)
         ok, why = self.writable()
         return {"path": self.path, "text": masked, "hash": digest(text), "writable": ok,
                 "readonly_reason": why, "masked": masked != text, "max_bytes": MAX_BYTES}
 
     def check(self, text):
         _size_ok(text)
+        _no_aliases(text)
         disk = self._disk()
         return self._check(self._unmask(text, disk), disk)
 
@@ -129,6 +141,13 @@ class ConfigEditor:
             errors, warnings = e.errors, e.warnings
         else:
             model, errors, warnings, notes = cfgmod.review(raw, self.path, env=self.env)
+        if model is not None and not (self.env.get("ICECAST_SOURCE_PASSWORD") or model.republish.source_pass):
+            # the sidecar refuses to load this (config.load), so the editor must not save it
+            warnings = [w for w in warnings if not w.startswith("republish.source_pass:")]
+            errors = errors + ["republish.source_pass: no Icecast source password. "
+                               "Fix: set ICECAST_SOURCE_PASSWORD in .env, or keep source_pass here"]
+        if _source_pass(text) == SECRET_MASK.strip('"'):
+            errors = errors + [STILL_MASKED]
         live, restart = [], []
         if model is not None and not errors:
             new = cfgmod.to_dict(model)
@@ -138,7 +157,7 @@ class ConfigEditor:
                 live = [p for p in changed if is_live(p)]
                 restart = [p for p in changed if not is_live(p)]
         return {"ok": not errors, "errors": self._scrub(errors, secrets), "warnings": self._scrub(warnings, secrets),
-                "notes": notes, "live": live, "restart": restart, "unchanged": text == disk}
+                "notes": self._scrub(notes, secrets), "live": live, "restart": restart, "unchanged": text == disk}
 
     def _base(self, disk):
         if self.running is not None:
@@ -150,6 +169,7 @@ class ConfigEditor:
 
     def save(self, text, base_hash):
         _size_ok(text)
+        _no_aliases(text)
         with self._lock:
             disk = self._disk()
             if base_hash != digest(disk):
@@ -178,9 +198,13 @@ class ConfigEditor:
                 fh.flush()
                 os.fsync(fh.fileno())
             if os.path.exists(self.path):
-                os.chmod(tmp, os.stat(self.path).st_mode & 0o777)
-                with open(self.path, "rb") as src, open(self.path + ".bak", "wb") as bak:
-                    bak.write(src.read())
+                mode = os.stat(self.path).st_mode & 0o777
+                os.chmod(tmp, mode)
+                bak = self.path + ".bak"                     # holds the password too: same permissions
+                with open(self.path, "rb") as src, \
+                        os.fdopen(os.open(bak, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode), "wb") as out:
+                    out.write(src.read())
+                os.chmod(bak, mode)                          # an existing .bak keeps its old mode otherwise
             os.replace(tmp, self.path)
         except BaseException:
             if os.path.exists(tmp):
@@ -197,6 +221,19 @@ def _source_pass(text):
     rep = raw.get("republish") if isinstance(raw, dict) else None
     value = rep.get("source_pass") if isinstance(rep, dict) else None
     return None if value is None or isinstance(value, (dict, list)) else str(value)
+
+
+def _no_aliases(text):
+    """YAML aliases expand on load, exponentially when nested (a few hundred bytes can take minutes), so
+    the editor refuses them. Reading the event stream does not expand anything."""
+    try:
+        aliased = any(isinstance(e, (yaml.AliasEvent,)) or getattr(e, "anchor", None)
+                      for e in yaml.parse(text))
+    except yaml.YAMLError:
+        return                                       # the normal parse reports it, with its line
+    if aliased:
+        raise EditorError("YAML anchors and aliases (&name, *name) are not supported in the web editor. "
+                          "Write the values out in full.", 422)
 
 
 def _size_ok(text):

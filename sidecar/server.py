@@ -36,6 +36,7 @@ import time
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 import auth
 from config_editor import MAX_BYTES, EditorError
@@ -233,7 +234,7 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
             if err:
                 return err
             try:
-                return editor.check(body["text"])
+                return await run_in_threadpool(editor.check, body["text"])       # parsing and checks block
             except EditorError as e:
                 return refused(e)
 
@@ -243,7 +244,7 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
             if err:
                 return err
             try:
-                result = editor.save(body["text"], body["base"])
+                result = await run_in_threadpool(editor.save, body["text"], body["base"])
             except EditorError as e:
                 return refused(e)
             return JSONResponse(result, status_code=200 if result["ok"] else 422)
