@@ -110,6 +110,14 @@ server:                        # status endpoints: /healthz /status /metrics (re
   port: 8020
   stale_s: 5.0                 # /healthz fails when audio or FPP writes are older than this
 
+# mqtt:                        # Home Assistant over MQTT discovery (docs/home-assistant.md); the
+#   host: "homeassistant.local"  # Connections card writes this. Empty host: off. The password is
+#   port: 1883                 # MQTT_PASSWORD in .env, or config/mqtt_password (never here).
+#   username: "carolsync"
+#   topic: carolsync
+#   discovery_prefix: homeassistant
+#   tls: false
+
 fpp:                           # REQUIRED: your FPP and one pixel overlay model per singing prop
   host: "fpp.local"
   overlays:                    # create these in FPP (Input/Output Setup > Pixel Overlay Models) first

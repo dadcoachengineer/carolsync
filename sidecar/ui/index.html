@@ -91,7 +91,7 @@
 
     <section id="conn-card" class="card wide" hidden>
       <h2>Connections <span class="tip" tabindex="0" role="note" aria-label="Help: connections"
-        data-tip="Where CarolSync listens to the radio, and the FPP it sends the faces to. Choose one to change it; Save tests it first. A change is used after a restart.">?</span></h2>
+        data-tip="Where CarolSync listens to the radio, the FPP it sends the faces to, and Home Assistant. Choose one to change it; Save tests it first. A change is used after a restart.">?</span></h2>
       <div id="conn-tiles" class="conn-tiles"></div>
       <div id="conn-restart" class="row conn-restart" hidden aria-live="polite">
         <p id="conn-restart-text">A saved change is used after a restart. The faces pause for a few seconds.</p>
@@ -110,6 +110,13 @@
           <button id="conn-find" type="button" hidden>Find FPP</button>
         </div>
         <ul id="conn-found" class="pick" hidden></ul>
+        <div id="conn-mqtt" class="conn-extra" hidden>
+          <label for="conn-user" class="field">User name</label>
+          <input id="conn-user" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <label for="conn-pass" class="field">Password</label>
+          <input id="conn-pass" type="password" autocomplete="new-password">
+          <p id="conn-pass-help" class="muted small"></p>
+        </div>
         <div id="conn-result" class="result" aria-live="polite"></div>
         <div class="row nav">
           <button id="conn-test" type="button">Test</button>

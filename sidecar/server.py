@@ -302,9 +302,13 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
                 raise ConnectionsError("request too large", 413)
             except ValueError:
                 raise ConnectionsError("body must be JSON")
-            if not isinstance(body, dict) or body.get("name") not in ("stream", "fpp") or \
+            if not isinstance(body, dict) or body.get("name") not in ("stream", "fpp", "mqtt") or \
                     not isinstance(body.get("value"), str):
-                raise ConnectionsError('expected {"name": "stream" or "fpp", "value": ...}')
+                raise ConnectionsError('expected {"name": "stream", "fpp" or "mqtt", "value": ...}')
+            if body["name"] == "mqtt":
+                for k in ("username", "password"):
+                    if not isinstance(body.setdefault(k, ""), str):
+                        raise ConnectionsError(f"{k} must be text")
             return body
 
         @app.get("/api/connections")
@@ -317,6 +321,8 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
                 body = await conn_body(request)
             except ConnectionsError as e:
                 return conn_refused(e)
+            if body["name"] == "mqtt":
+                return await run_in_threadpool(connections.test_mqtt, body["value"], body["username"], body["password"])
             fn = connections.test_stream if body["name"] == "stream" else connections.test_fpp
             return await run_in_threadpool(fn, body["value"])         # network: up to a few seconds
 
@@ -328,7 +334,11 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
         async def save_connection(request: Request):
             try:
                 body = await conn_body(request)
-                result = await run_in_threadpool(connections.save, body["name"], body["value"], body.get("base"))
+                if body["name"] == "mqtt":
+                    result = await run_in_threadpool(connections.save_mqtt, body["value"], body["username"],
+                                                     body["password"], body.get("base"))
+                else:
+                    result = await run_in_threadpool(connections.save, body["name"], body["value"], body.get("base"))
             except ConnectionsError as e:
                 return conn_refused(e)
             return JSONResponse(result, status_code=200 if result["ok"] else 422)

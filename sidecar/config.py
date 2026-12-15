@@ -276,6 +276,17 @@ class ServerSection(Section):
     stale_s: Pos = 5.0                   # /healthz: audio and FPP writes older than this are unhealthy
 
 
+class MqttSection(Section):
+    """Home Assistant over MQTT (ha_mqtt.py). An empty host leaves it off. The password is not here:
+    MQTT_PASSWORD in .env, or the mqtt_password file the Connections card writes."""
+    host: str = ""
+    port: Annotated[int, Field(ge=1, le=65535)] = 1883
+    username: str = ""
+    topic: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")] = "carolsync"
+    discovery_prefix: Annotated[str, Field(pattern=r"^[A-Za-z0-9_/-]{1,64}$")] = "homeassistant"
+    tls: bool = False
+
+
 class Config(Section):
     upstream: Upstream
     republish: Republish = Field(default_factory=Republish)
@@ -286,6 +297,7 @@ class Config(Section):
     gate: Gate = Field(default_factory=Gate)
     fpp: FPP
     server: ServerSection = Field(default_factory=ServerSection)
+    mqtt: MqttSection = Field(default_factory=MqttSection)
 
 
 # ---- error messages ----
@@ -297,6 +309,7 @@ HINTS = {
     "sync.face_offset_ms": "start at 2000 and calibrate it (docs/calibration.md)",
     "faces": "needs at least maps: the face_maps.json from tools/import_xlights.py",
     "faces.maps": "path to the face_maps.json made by tools/import_xlights.py",
+    "mqtt.topic": "letters, numbers, - and _ only, such as carolsync",
     "fpp": "needs host and overlays; see config.example.yaml",
     "fpp.host": "your FPP's hostname or address, e.g. fpp.local",
     "fpp.overlays": "one entry per singing prop: name, start_channel, channel_count, voice",

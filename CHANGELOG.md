@@ -37,13 +37,17 @@ config hit one of the fixes below (a reversed node range; `male`/`female` voice 
   Sign-in cookies from before are no longer valid.
 - Connect apps by approval: an app (the FPP plugin) asks to connect and shows a 4-digit code; you
   type that code in the web UI and press Allow.
-- Home Assistant: **Add key** under Connected apps makes a key for an app that can't ask, and
-  `docs/home-assistant.md` shows the sensors (song, faces on, on time, voice finder) with Home
-  Assistant's built-in RESTful integration. The app gets its own key, limited to status, face
+- Home Assistant over MQTT: set the broker on the Connections card and CarolSync appears as a
+  device by MQTT discovery, with nothing to install in Home Assistant: Running (the broker's last
+  will turns it off), Faces singing, Now playing, On time, Face offset (settable), a Restart button,
+  and diagnostics. The password stays out of `config.yaml` (`config/mqtt_password`, or
+  `MQTT_PASSWORD` in `.env`). New `mqtt` config section; new dependency `paho-mqtt`.
+- **Add key** under Connected apps makes a key for an app that can't ask, such as Home Assistant's
+  RESTful integration (`docs/home-assistant.md`). The app gets its own key, limited to status, face
   previews and sync, listed under Connected apps with Remove. Keys are stored hashed in
   `config/devices.json`. `/healthz` names the app, version and host, for finding CarolSync on the network.
-- Connections card in the web UI: the radio station and FPP, each with Test, Save and, since both
-  need one, **Restart now**. Test uses the setup wizard's checks and names props and playlists the
+- Connections card in the web UI: the radio station, FPP and Home Assistant, each with Test, Save
+  and, since each needs one, **Restart now**. Test uses the setup wizard's checks and names props and playlists the
   FPP doesn't have; Save changes only that line of `config.yaml`, through the config editor's checks
   and backup. `POST /api/restart` stops cleanly (overlays cleared) and starts again in the same
   process; the config editor offers it after a save that needs a restart.
