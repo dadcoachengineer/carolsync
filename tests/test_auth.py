@@ -142,6 +142,74 @@ def test_login_returns_429_after_five_failures():
     assert r.status_code == 429 and int(r.headers["retry-after"]) >= 1
 
 
+
+def test_attempts_are_counted_before_the_check_returns():
+    """attempt() checks and counts in one step, so callers that have not finished cannot all pass."""
+    g = auth.Guard(TOKEN, clock=lambda: 1000.0)
+    results = [g.attempt("c")[0] for _ in range(auth.MAX_FAILURES + 3)]
+    assert results == [False] * auth.MAX_FAILURES + [True] * 3
+    g.succeeded("c")
+    assert g.attempt("c") == (False, 0.0)
+
+
+def test_concurrent_logins_cannot_outrun_the_limit():
+    """20 logins whose bodies all arrive together, after every request has passed the limit check:
+    only MAX_FAILURES are let through to a token comparison."""
+    import asyncio
+    import collections
+    asgi = app(TOKEN)
+    body = b'{"token": "wrong-token-guess-0000"}'
+
+    async def one(gate):
+        sent, status = [False], []
+        scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+                 "scheme": "http", "path": "/login", "raw_path": b"/login", "query_string": b"", "root_path": "",
+                 "headers": [(b"host", b"carolsync.lan:8020"), (b"content-type", b"application/json"),
+                             (b"content-length", str(len(body)).encode())],
+                 "client": ("203.0.113.9", 40000), "server": ("0.0.0.0", 8020)}
+
+        async def receive():
+            if not sent[0]:
+                await gate.wait()
+                sent[0] = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            await asyncio.sleep(30)
+            return {"type": "http.disconnect"}
+
+        async def send(msg):
+            if msg["type"] == "http.response.start":
+                status.append(msg["status"])
+        await asyncio.wait_for(asgi(scope, receive, send), 5)
+        return status[0]
+
+    async def burst():
+        gate = asyncio.Event()
+        tasks = [asyncio.create_task(one(gate)) for _ in range(20)]
+        await asyncio.sleep(0.2)                               # every request is now waiting for its body
+        gate.set()
+        return collections.Counter(await asyncio.gather(*tasks))
+
+    assert asyncio.run(burst()) == {401: auth.MAX_FAILURES, 429: 20 - auth.MAX_FAILURES}
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+def test_login_body_is_capped(chunked):
+    c = TestClient(app(TOKEN), base_url=LAN)
+    big = b"token=" + b"x" * (auth.LOGIN_MAX_BYTES + 10)
+    content = (part for part in (big[:100], big[100:])) if chunked else big       # chunked: no Content-Length
+    r = c.post("/login", content=content, headers={"Content-Type": "application/x-www-form-urlencoded"})
+    assert r.status_code == 413
+
+
+def test_the_failure_table_is_pruned():
+    clock = [1000.0]
+    g = auth.Guard(TOKEN, clock=lambda: clock[0])
+    for c in ("a", "b", "c"):
+        g.attempt(c)
+    clock[0] += auth.WINDOW_S + 1
+    g.prune()
+    assert g._failures == {}
+
 # ---- origin checks on writes ----
 
 def test_cross_origin_writes_are_refused():

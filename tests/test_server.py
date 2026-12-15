@@ -373,12 +373,23 @@ def test_api_sync_get_and_put():
     ({"content": b"{not json", "headers": {"Content-Type": "application/json"}}, 400),
     ({"content": b"face_offset_ms=2100", "headers": {"Content-Type": "application/x-www-form-urlencoded"}}, 415),
     ({"content": b'{"face_offset_ms": 2100}', "headers": {"Content-Type": "text/plain"}}, 415),
+    ({"content": b'{"face_offset_ms": 2100}', "headers": {"Content-Type": "text/plain;x=application/json"}}, 415),
+    ({"content": b'{"face_offset_ms": 1' + b"0" * 400 + b"}", "headers": {"Content-Type": "application/json"}}, 400),
+    ({"content": b'{"face_offset_ms": 2100, "x": "' + b"y" * 5000 + b'"}',
+      "headers": {"Content-Type": "application/json"}}, 413),
 ])
 def test_api_sync_rejects(kwargs, code):
     app, sync = sync_app()
     r = TestClient(app, base_url="http://127.0.0.1:8020").put("/api/sync", **kwargs)
     assert r.status_code == code and "error" in r.json()
     assert sync["face_offset"] == 2.0
+
+
+def test_api_json_type_may_carry_parameters():
+    app, sync = sync_app()
+    r = TestClient(app, base_url="http://127.0.0.1:8020").put(
+        "/api/sync", content=b'{"face_offset_ms": 2100}', headers={"Content-Type": "Application/JSON; charset=utf-8"})
+    assert r.status_code == 200 and sync["face_offset"] == 2.1
 
 
 def test_api_sync_needs_the_token_and_same_origin():

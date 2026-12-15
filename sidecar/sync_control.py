@@ -50,9 +50,10 @@ class SyncControl:
 
     def from_web(self, value):
         """set the running offset from the web UI. ValueError (shown to the user) if out of range."""
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or \
+                (isinstance(value, float) and not math.isfinite(value)):
             raise ValueError("face_offset_ms must be a number of milliseconds")
-        ms = int(round(value))
+        ms = value if isinstance(value, int) else int(round(value))      # ints of any size: no float overflow
         if not 0 <= ms <= MAX_OFFSET_MS:
             raise ValueError(f"face_offset_ms must be between 0 and {MAX_OFFSET_MS}")
         with self._lock:

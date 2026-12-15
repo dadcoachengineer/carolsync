@@ -187,7 +187,9 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
         @app.put("/api/sync")
         async def put_sync(request: Request):
             try:
-                body = await request.json()
+                body = json.loads(await auth.read_capped(request, 4096))
+            except auth.TooLarge:
+                return JSONResponse({"error": "request too large"}, status_code=413)
             except ValueError:
                 return JSONResponse({"error": "body must be JSON"}, status_code=400)
             if not isinstance(body, dict) or "face_offset_ms" not in body:
@@ -210,9 +212,9 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
         async def text_body(request, need_base=False):
             """(body, None) or (None, error response)."""
             try:
-                if int(request.headers.get("content-length") or 0) > 2 * MAX_BYTES:
-                    return None, JSONResponse({"error": "request too large"}, status_code=413)
-                body = await request.json()
+                body = json.loads(await auth.read_capped(request, 2 * MAX_BYTES))
+            except auth.TooLarge:
+                return None, JSONResponse({"error": "request too large"}, status_code=413)
             except ValueError:
                 return None, JSONResponse({"error": "body must be JSON"}, status_code=400)
             if not isinstance(body, dict) or not isinstance(body.get("text"), str) or \
