@@ -54,6 +54,9 @@ config hit one of the fixes below (a reversed node range; `male`/`female` voice 
 - `install.sh`: creates `.env` with random passwords, picks the GPU or CPU build
   (`compose.override.yaml` on a host with no NVIDIA GPU), lets the sidecar write `./config`, starts
   CarolSync and prints the wizard link.
+- `/status` has `stream`: the `port` and `mount` FPP's After Hours plugin plays (`host` only when
+  Icecast runs on another computer). The FPP plugin uses it to check that After Hours plays
+  CarolSync's stream (#74).
 
 ### Changed
 
@@ -77,9 +80,19 @@ config hit one of the fixes below (a reversed node range; `male`/`female` voice 
   writes `server.port`. `install.sh` stops before starting when another program has a port (#48).
 - Find FPP asks this computer's real network (up to a /22) instead of always a /24, and when it
   finds nothing it says where it looked and to type the address of an FPP on another network (#56).
+- The README and the setup wizard's last step name FPP's After Hours Music plugin as a requirement, and
+  `docs/fpp-setup.md` names its playlist command as FPP shows it, "FPP After Hours Plugin - Start" (#72).
+- The step-by-step install moved from the README to `docs/manual-install.md` (#71). `docs/web-ui.md`
+  says that setting CarolSync up again means each connected app connects again (#67).
 
 ### Fixed
 
+- FPP overlay models with a space in their name (`Caroler Left`) never got a face: the name went
+  into FPP's API paths as-is, and every write, enable and clear for that model failed. Names are
+  now percent-encoded (#69).
+- Sign-in card: after **New code**, the code stays hidden; Show or Copy gets it (#64).
+- A restart from Home Assistant is logged as from Home Assistant, not the web UI (#65).
+- Setup wizard: the line above the props counts the ticked props as you tick them (#66).
 - Restart now paused 5 s between stopping and starting again: the stream's ffmpeg ignores SIGTERM
   while it waits on its input, so the restart waited out its timeout every time. Its input is now
   closed first, and it stops at once (#61).
