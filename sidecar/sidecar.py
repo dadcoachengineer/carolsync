@@ -337,6 +337,21 @@ def start_server(cfg, tel, sync=None, editor=None, restart=None):
     return None
 
 
+def stop_ffmpeg(pull, push):
+    """stop both ffmpeg processes. push's stdin is closed first: ffmpeg waiting on a pipe doesn't act
+    on SIGTERM, so a restart would otherwise wait out its 5 s timeout (issue #61). pull's stdin belongs
+    to the ICY reader thread, and shutdown() has already killed pull."""
+    try:
+        push.stdin.close()
+    except (AttributeError, OSError, ValueError):
+        pass
+    for p in (pull, push):
+        try:
+            p.terminate()
+        except OSError:
+            pass
+
+
 def start_mqtt(cfg, tel, sync=None, restart=None):
     """the Home Assistant bridge (ha_mqtt.py), or None when mqtt.host is empty or paho-mqtt is missing."""
     m = cfg.get("mqtt") or {}
@@ -371,7 +386,7 @@ def run_setup(path):
     if not ok:
         log(f"[setup] {reason}; can't start the setup wizard", level="error")
         return
-    port = int(os.environ.get("CAROLSYNC_SETUP_PORT", "8020"))
+    port = int(os.environ.get("CAROLSYNC_SETUP_PORT") or cfgmod.env_port("CAROLSYNC_PORT"))
     wizard = setup_wizard.Wizard(path, code)
     passwords = auth.Passwords(path)
     srv = Server(make_setup_app(wizard, code, passwords=passwords, log=log), host, port, log=log)
@@ -560,11 +575,7 @@ def main():
         if reader:
             reader.stop.set()
         analyzer.close()
-        for p in (pull, push):
-            try:
-                p.terminate()
-            except Exception:
-                pass
+        stop_ffmpeg(pull, push)
         try:
             faces.teardown()
         except Exception:

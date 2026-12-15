@@ -65,7 +65,8 @@ def setup(tmp_path):
             raise setup_wizard.SetupError("FPP at down.example didn't answer.", status=502)
         return dict(FPP_INFO, host=host)
 
-    conn = Connections(ed, find=lambda: [{"host": "192.0.2.41", "name": "fpp-test"}], info=info, probe=probe,
+    conn = Connections(ed, find=lambda: {"found": [{"host": "192.0.2.41", "name": "fpp-test"}],
+                                         "searched": "fpp.local, fpp and 192.0.2.0/24"}, info=info, probe=probe,
                        log=lambda m, **k: seen.append(m))
     return conn, path, seen, probes
 
@@ -188,7 +189,8 @@ def test_api_read_test_find_save(setup):
     assert c.post("/api/connections/test", json={"name": "stream", "value": "https://a.example/s"}).json()["ok"]
     assert c.post("/api/connections/test", json={"name": "fpp", "value": "192.0.2.41"}).json()["missing_props"] == \
         ["CS_Prop2"]
-    assert c.post("/api/connections/fpp/find", json={}).json() == {"found": [{"host": "192.0.2.41", "name": "fpp-test"}]}
+    assert c.post("/api/connections/fpp/find", json={}).json() == {"found": [{"host": "192.0.2.41", "name": "fpp-test"}],
+                                                                   "searched": "fpp.local, fpp and 192.0.2.0/24"}
     s = c.put("/api/connections", json={"name": "fpp", "value": "192.0.2.41", "base": r["hash"]})
     assert s.status_code == 200 and s.json()["restart"] == ["fpp.host"]
     stale = c.put("/api/connections", json={"name": "fpp", "value": "192.0.2.42", "base": r["hash"]})

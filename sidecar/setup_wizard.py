@@ -155,18 +155,56 @@ def fpp_info(host, get=_get_json, timeout=4.0):
             "playlists": sorted(str(p) for p in playlists) if isinstance(playlists, list) else []}
 
 
-def local_subnets():
-    """this host's private IPv4 /24 (the one its default route uses), as a list of networks. Finding
-    the address sends no packet: connecting a UDP socket only picks the route."""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("192.0.2.1", 9))
-            ip = ipaddress.ip_address(s.getsockname()[0])
-    except OSError:
-        return []
+WIDEST = 22                                       # never ask more than a /22 (1022 addresses)
+
+
+def local_subnets(routes="/proc/net/route", ip=None):
+    """this host's private IPv4 network (the one its default route uses), as a list of networks: its
+    real prefix from the routing table, from a /22 to a /24; a /24 when the table can't be read (not
+    Linux) or the route is narrower. Finding the address sends no packet: connecting a UDP socket only picks the route."""
+    if ip is None:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("192.0.2.1", 9))
+                ip = s.getsockname()[0]
+        except OSError:
+            return []
+    ip = ipaddress.ip_address(ip)
     if not ip.is_private or ip.is_loopback:
         return []
-    return [ipaddress.ip_network(f"{ip}/24", strict=False)]
+    prefix = _route_prefix(routes, ip) or 24
+    prefix = min(max(prefix, WIDEST), 24)             # no wider than a /22; narrower (a /32 link) asks a /24, as before
+    return [ipaddress.ip_network(f"{ip}/{prefix}", strict=False)]
+
+
+def _route_prefix(routes, ip):
+    """the prefix length of the most specific on-link route that holds ip, from /proc/net/route
+    (addresses and masks in little-endian hex), or None."""
+    try:
+        with open(routes) as fh:
+            lines = fh.read().splitlines()[1:]
+    except OSError:
+        return None
+    best = None
+    for line in lines:
+        f = line.split()
+        if len(f) < 8:
+            continue
+        try:
+            dest = ipaddress.IPv4Address(int(f[1], 16).to_bytes(4, "little"))
+            mask = ipaddress.IPv4Address(int(f[7], 16).to_bytes(4, "little"))
+            net = ipaddress.ip_network(f"{dest}/{mask}")
+        except ValueError:
+            continue
+        if net.prefixlen and ip in net and (best is None or net.prefixlen > best):
+            best = net.prefixlen
+    return best
+
+
+def searched(subnets, names=("fpp.local", "fpp")):
+    """what Find FPP asks, in words: 'fpp.local, fpp and 192.0.2.0/24'."""
+    parts = list(names) + [str(n) for n in subnets]
+    return ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else "".join(parts)
 
 
 def local_ips():
@@ -179,10 +217,13 @@ def local_ips():
         return []
 
 
-def find_fpp(get=_get_json, subnets=None, names=("fpp.local", "fpp"), timeout=0.8, workers=64):
+def find_fpp(get=_get_json, subnets=None, names=("fpp.local", "fpp"), timeout=0.8, workers=None):
     """FPP systems that answer on this network: [{"host", "name", "version"}], named ones first. Asks
-    each address in this host's private /24 for /api/system/info, a few dozen at a time."""
+    each address in this host's private network (local_subnets) for /api/system/info, a few dozen at
+    a time: more at once on a wider network, so a /22 takes about as long as a /24 did."""
     subnets = local_subnets() if subnets is None else subnets
+    if workers is None:
+        workers = min(256, max(64, sum(n.num_addresses for n in subnets) // 4))
     hosts = list(names) + [str(h) for net in subnets for h in net.hosts()]
     found, seen = [], set()
 
@@ -341,7 +382,7 @@ def build(draft, maps, fpp, gpu, maps_path):
         "fpp": {"host": fpp["host"], "overlays": overlays},
         "gate": {"enabled": True, "playlists": [playlist]},
         "sync": {"face_offset_ms": 2000},
-        "server": {"host": "0.0.0.0", "port": 8020},
+        "server": {"host": "0.0.0.0"},                # port: CAROLSYNC_PORT in .env, else 8020
         "analysis": {"mode": "demucs" if gpu else "midside"},
     }
     head = (f"# CarolSync config, written by the setup wizard (CarolSync {__version__}).\n"
@@ -365,8 +406,9 @@ class Wizard:
 
     def state(self):
         """what the welcome step shows: the version, whether a GPU was found, and whether the Icecast
-        password is set (the config can't start without it)."""
-        return {"version": __version__, "gpu": self.gpu, "icecast_password": self._icecast_ok()}
+        password is set (the config can't start without it); and the stream's port, for the last step."""
+        return {"version": __version__, "gpu": self.gpu, "icecast_password": self._icecast_ok(),
+                "stream_port": cfgmod.env_port("CAROLSYNC_STREAM_PORT", self.env)}
 
     def _icecast_ok(self):
         return bool((self.env.get("ICECAST_SOURCE_PASSWORD") or "").strip())
@@ -375,7 +417,8 @@ class Wizard:
         return probe_stream(url, opener=self.opener)
 
     def find(self):
-        return {"found": find_fpp(get=self.get)}
+        subnets = local_subnets()
+        return {"found": find_fpp(get=self.get, subnets=subnets), "searched": searched(subnets)}
 
     def use_fpp(self, host):
         info = fpp_info(host, get=self.get)

@@ -6,14 +6,38 @@ Healthy means /healthz answers 200, or answers 503 because CarolSync is waiting 
 itself still answers 503 then, so monitors don't call an unconfigured CarolSync healthy.
 """
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
 
-URL = "http://127.0.0.1:8020/healthz"   # the port must match server.port in config.yaml
+import yaml
 
 
-def check(url=URL, opener=urllib.request.urlopen):
+def health_url(env=os.environ):
+    """/healthz on the port CarolSync listens on: server.port in config.yaml, else CAROLSYNC_PORT
+    from .env, else 8020 (config.py's order; issue #48). Kept to yaml so the check starts fast."""
+    port = None
+    try:
+        with open(env.get("CONFIG", "/config/config.yaml")) as fh:
+            server = (yaml.safe_load(fh) or {}).get("server") or {}
+        port = server.get("port") if isinstance(server, dict) else None
+    except (OSError, ValueError, yaml.YAMLError, AttributeError):    # ValueError: not UTF-8
+        pass
+    port = _port(port) or _port(env.get("CAROLSYNC_PORT")) or 8020
+    return f"http://127.0.0.1:{port}/healthz"
+
+
+def _port(v):
+    """v as a port number (an int, or digits as config.py accepts "8020"), or None."""
+    if isinstance(v, bool):
+        return None
+    text = str(v).strip() if isinstance(v, (int, str)) else ""
+    return int(text) if text.isascii() and text.isdecimal() and 1 <= int(text) <= 65535 else None
+
+
+def check(url=None, opener=urllib.request.urlopen):
+    url = url or health_url()
     try:
         with opener(url, timeout=4):
             return 0

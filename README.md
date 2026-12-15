@@ -182,7 +182,8 @@ PyTorch, `analysis.mode: midside`).
 ## Security
 
 - The Icecast passwords live only in `.env`, which is git-ignored. Generate them; don't reuse.
-- Icecast listens on port 8010 of the host. Keep it on your LAN (don't port-forward it).
+- Icecast listens on port 8010 of the host (`CAROLSYNC_STREAM_PORT` in `.env`; the web page is 8020,
+  `CAROLSYNC_PORT`). Keep it on your LAN (don't port-forward it).
 - The sidecar talks to FPP's unauthenticated HTTP API, as every FPP integration does. It only
   enables, clears and writes the overlays named in your config; it never creates or resizes overlays.
 - The status endpoints listen on localhost by default and then answer only requests addressed to

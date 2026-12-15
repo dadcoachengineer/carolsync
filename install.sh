@@ -91,14 +91,42 @@ if [ ! -f config/config.yaml ] && [ "$(stat -c %u config 2>/dev/null || stat -f 
   else sudo chown 10001 config || die "couldn't change the owner of ./config; run: sudo chown 10001 config"; fi
 fi
 
-# 4. start
+# 4. the ports: stop when another program already listens on one (not CarolSync itself, on a rerun)
+port_of() {      # port_of KEY DEFAULT: KEY's port in .env (quotes and spaces dropped), or DEFAULT
+  local v
+  v="$(env_value "$1" | tr -d "\"' \t\r")"
+  case "$v" in ''|*[!0-9]*) echo "$2" ;; *) if [ "$v" -ge 1 ] && [ "$v" -le 65535 ]; then echo "$v"; else echo "$2"; fi ;; esac
+}
+web_port="$(port_of CAROLSYNC_PORT 8020)"
+stream_port="$(port_of CAROLSYNC_STREAM_PORT 8010)"
+port_taken() {   # output captured first: grep -q closing the pipe early would read as "free" under pipefail
+  local out
+  if command -v ss >/dev/null 2>&1; then out="$(ss -ltnH "sport = :$1" 2>/dev/null || true)"
+  elif command -v lsof >/dev/null 2>&1; then out="$(lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null || true)"
+  else return 1; fi
+  [ -n "$out" ]
+}
+if [ -z "$(docker compose ps -q 2>/dev/null)" ]; then
+  for pair in "CAROLSYNC_PORT:$web_port:the web page" "CAROLSYNC_STREAM_PORT:$stream_port:the stream"; do
+    name="${pair%%:*}"; rest="${pair#*:}"; port="${rest%%:*}"; what="${rest#*:}"
+    if port_taken "$port"; then
+      say "Port $port ($what) is already in use on this computer. Choose another with $name in .env,"
+      say "then run ./install.sh again."
+      exit 1
+    fi
+  done
+fi
+
+# 5. start
 say "Building and starting CarolSync. The first build downloads a few GB and can take 10 minutes or more."
 docker compose up -d --build
 
-# 5. the setup link
+# 6. the setup link
 if [ -f config/config.yaml ]; then
+  set_port="$(sed -n '/^server:/,/^[^ #]/s/^[[:space:]]\{1,\}port:[[:space:]]*"\{0,1\}\([0-9]\{1,5\}\).*/\1/p' config/config.yaml | head -n 1)"
+  web_port="${set_port:-$web_port}"                 # config.yaml's server.port wins, as in CarolSync
   say ""
-  say "CarolSync is set up and running. Open the dashboard at http://<this computer>:8020/"
+  say "CarolSync is set up and running. Open the dashboard at http://<this computer>:$web_port/"
   say "Logs: docker compose logs -f sidecar"
   exit 0
 fi

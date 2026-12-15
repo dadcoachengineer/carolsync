@@ -10,7 +10,7 @@ upstream:                      # REQUIRED: the radio stream your show plays (MP3
 
 republish:                     # the local Icecast mount FPP listens to (compose.yaml runs it)
   icecast_host: "127.0.0.1"
-  icecast_port: 8010
+  # icecast_port: 8010         # default: CAROLSYNC_STREAM_PORT in .env, else 8010; set it there, not here
   mount: "/carolsync.mp3"
   source_user: "source"
   source_pass: "set-in-.env"   # ICECAST_SOURCE_PASSWORD from .env wins
@@ -107,7 +107,7 @@ gate:
 server:                        # status endpoints: /healthz /status /metrics (read-only)
   enabled: true
   host: "127.0.0.1"            # anything else requires CAROLSYNC_TOKEN in .env (the sidecar refuses to listen without it)
-  port: 8020
+  # port: 8020                 # default: CAROLSYNC_PORT in .env, else 8020; set it there, not here
   stale_s: 5.0                 # /healthz fails when audio or FPP writes are older than this
 
 # mqtt:                        # Home Assistant over MQTT discovery (docs/home-assistant.md); the

@@ -482,3 +482,8 @@ def test_the_first_password_needs_a_local_address(tmp_path):
     assert r.status_code == 403 and "IP address" in r.json()["error"] and not pw.is_set()
     assert TestClient(a, base_url="http://192.0.2.5:8020").post("/login", json={"password": PW}).status_code == 204
     assert evil.post("/login", json={"password": PW}).status_code == 204          # signing in by name is fine after
+
+
+def test_config_knows_the_same_token_minimum():
+    import config as cfgmod
+    assert cfgmod.MIN_TOKEN == auth.MIN_TOKEN

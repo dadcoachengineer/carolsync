@@ -70,9 +70,24 @@ config hit one of the fixes below (a reversed node range; `male`/`female` voice 
 - Web UI: the face preview draws each prop's real pixels where its nodes sit in your xLights
   model, in the exact colors sent to FPP, instead of a generic face. Dimmed while the gate is
   closed.
+- The ports are set in `.env`: `CAROLSYNC_PORT` (the web page, 8020) and `CAROLSYNC_STREAM_PORT`
+  (the stream FPP plays, 8010). `compose.yaml`, setup mode, the healthcheck, the wizard's last step
+  and `install.sh` all follow them, and they are the defaults for `server.port` and
+  `republish.icecast_port`, so a `config.yaml` that sets those still wins. The wizard no longer
+  writes `server.port`. `install.sh` stops before starting when another program has a port (#48).
+- Find FPP asks this computer's real network (up to a /22) instead of always a /24, and when it
+  finds nothing it says where it looked and to type the address of an FPP on another network (#56).
 
 ### Fixed
 
+- Restart now paused 5 s between stopping and starting again: the stream's ffmpeg ignores SIGTERM
+  while it waits on its input, so the restart waited out its timeout every time. Its input is now
+  closed first, and it stops at once (#61).
+- `check.py` and startup no longer warn that `server.host: 0.0.0.0` needs a token when
+  `CAROLSYNC_TOKEN` or the wizard's `config/token` is there (#58).
+- ffmpeg's "Guessed Channel Layout" line is logged as info, not a warning on every start (#59).
+- The FPP health line and Connections tile name the playlist the faces wait for, as the header
+  does, instead of "your CarolSync playlist" (#60).
 - The Icecast container failed on every start after its first: a host reboot, a Docker restart or
   `docker compose stop` then `start` left no listener stream until the container was recreated. Its
   entrypoint rewrote its config in `/tmp`, which the kernel's `fs.protected_regular` (on by default

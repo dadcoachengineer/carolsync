@@ -108,6 +108,20 @@ def test_child_stderr_is_wrapped_in_json_mode():
            [("ffmpeg", "warning", "boom"), ("ffmpeg", "warning", "bang")]
 
 
+GUESS = [sys.executable, "-c",
+         "import sys; sys.stderr.write('[aist#0:0/pcm_s16le] Guessed Channel Layout: stereo\\nreal trouble\\n')"]
+
+
+def test_ffmpeg_guessed_layout_is_info_not_a_warning():
+    buf = io.StringIO()
+    logs.setup(env={"LOG_FORMAT": "json"}, stream=buf)
+    assert logs.spawn(GUESS, tag="ffmpeg", stdout=subprocess.DEVNULL).wait() == 0
+    deadline = time.monotonic() + 3
+    while len(buf.getvalue().splitlines()) < 2 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert [r["level"] for r in lines(buf)] == ["info", "warning"]
+
+
 def test_uncaught_exceptions_are_json():
     buf = io.StringIO()
     logs.setup(env={"LOG_FORMAT": "json"}, stream=buf)

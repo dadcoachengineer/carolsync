@@ -44,17 +44,22 @@ const modeLabel = (m) => MODE_LABEL[m] || m || "-";
 const CHECK_TEXT = {
   audio: (c) => `Radio: last heard ${age(c.last_in_age_s)}, last passed on ${age(c.last_out_age_s)}`,
   analyzer: (c) => `Voice finder: ${c.ok ? "running" : "stopped"}${c.mode ? ` (${modeLabel(c.mode)})` : ""}`,
-  fpp: (c) => c.gate_open === false ? "FPP: faces off until your CarolSync playlist plays"
+  fpp: (c, s) => c.gate_open === false ? `FPP: faces off until ${playlists(s)} plays`
     : `FPP: last face update ${age(c.last_write_age_s)}`,
 };
 
-function renderHealth(h) {
+function playlists(s) {                           // the gate's playlists, as the header names them
+  const lists = (s && s.gate && s.gate.playlists) || [];
+  return lists.length ? lists.join(" or ") : "your playlist";
+}
+
+function renderHealth(h, s) {
   const pill = $("health");
   pill.textContent = h.ok ? "Healthy" : "Unhealthy";
   pill.className = "pill " + (h.ok ? "ok" : "bad");
   const ul = $("checks");
   ul.replaceChildren(...Object.entries(h.checks).map(([name, c]) =>
-    el("li", (CHECK_TEXT[name] || ((x) => name))(c), c.ok ? "ok" : "bad")));
+    el("li", (CHECK_TEXT[name] || ((x) => name))(c, s), c.ok ? "ok" : "bad")));
 }
 
 function renderTitle(s) {
@@ -432,6 +437,11 @@ function logAdd(lines) {
   $("log-count").textContent = `${box.childElementCount} of ${logs.lines.length} lines`;
 }
 
+function notFound(searched) {                     // Find FPP came back empty: say where it looked
+  return `No FPP answered${searched ? ` at ${searched}` : ""}. If FPP is on another network, or has another name, `
+    + "type its address";
+}
+
 function wireLogs() {
   for (const id of ["log-level", "log-tag", "log-pause"]) $(id).addEventListener("change", logRender);
   $("log-filter").addEventListener("input", logRender);
@@ -441,7 +451,7 @@ function render(msg) {
   const s = msg.status;
   $("version").textContent = s.version || "";
   $("signout").hidden = !msg.auth;
-  renderHealth(msg.health);
+  renderHealth(msg.health, s);
   renderTitle(s);
   renderStats(s);
   renderProps(s);
@@ -557,7 +567,7 @@ const CONN = {
   },
   fpp: {
     title: "FPP", label: "FPP's name or IP address", placeholder: "fpp.local",
-    help: "The Falcon Player that runs your show. CarolSync sends the faces to its overlay models and opens the faces while your CarolSync playlist plays.",
+    help: "The Falcon Player that runs your show. CarolSync sends the faces to its overlay models and opens the faces while the playlist they wait for plays.",
     check: "fpp",
   },
   mqtt: {
@@ -626,7 +636,7 @@ function connHealth() {
     const check = conn.health.checks[CONN[name].check];
     if (!check) continue;
     t.tile.className = "conn-tile" + (t.waiting ? "" : check.ok ? " ok" : " bad");
-    t.status.textContent = CHECK_TEXT[CONN[name].check](check).replace(/^[^:]+: /, "");
+    t.status.textContent = CHECK_TEXT[CONN[name].check](check, conn.snap).replace(/^[^:]+: /, "");
   }
 }
 
@@ -781,7 +791,7 @@ function wireConnections() {
     try {
       const { body } = await connCall("POST", "/api/connections/fpp/find", {});
       const found = body.found || [];
-      connSay(...(found.length ? [] : [el("p", "No FPP answered. Type its address.", "warn")]));
+      connSay(...(found.length ? [] : [el("p", notFound(body.searched) + ".", "warn")]));
       ul.replaceChildren(...found.map((f) => {
         const li = el("li"), b = el("button", `${f.name} (${f.host}), FPP ${f.version}`);
         b.type = "button";
