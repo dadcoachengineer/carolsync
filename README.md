@@ -55,7 +55,7 @@ sound reaches your speakers, so the mouths land on the words. The technical desi
 
 ## Set it up
 
-> Status: 0.3.0. Runs nightly on one three-tree display. What changed: [changelog](CHANGELOG.md).
+> Status: 0.4.0. Runs nightly on one three-tree display. What changed: [changelog](CHANGELOG.md).
 > Upgrading: [docs/upgrading.md](docs/upgrading.md).
 
 ### The quick way
@@ -136,7 +136,7 @@ docker compose logs -f sidecar
 Healthy startup:
 
 ```
-[run] CarolSync 0.3.0
+[run] CarolSync 0.4.0
 [engine] demucs on cuda, align 1.0s, latency 2.0s
 [run] mode=demucs budget=4.5s separator latency=2.0s + compute
 [run] streaming

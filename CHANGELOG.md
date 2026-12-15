@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-15): setup wizard and connected apps
+
+The audio pipeline and sync timing are unchanged from 0.3.0. Faces differ only where a 0.3.0
+config hit one of the fixes below (a reversed node range; `male`/`female` voice names with no
+`voice:` tags). Upgrading from 0.3.0: [docs/upgrading.md](docs/upgrading.md).
 
 ### Added
 
@@ -54,7 +58,6 @@
 - The status server takes its token from `config/token` when `CAROLSYNC_TOKEN` is not set.
 - The importer's code moved to `sidecar/xlights.py`, shared with the wizard; `tools/import_xlights.py`
   works as before.
-
 - Web UI: the face preview draws each prop's real pixels where its nodes sit in your xLights
   model, in the exact colors sent to FPP, instead of a generic face. Dimmed while the gate is
   closed.
