@@ -127,6 +127,19 @@ Every 60 s the sidecar logs one `[stats]` line:
 | `gate` | `open` during your interstitial | `closed` the rest of the time, by design |
 | `relocks` | 0 to a few per hour | each is a stall or reconnect upstream; frequent relocks point at the stream or your uplink |
 
+### Structured logs
+
+Set `LOG_FORMAT=json` in `.env` to get one JSON object per line instead, for Loki, Elasticsearch
+or `jq`:
+
+```json
+{"ts": "2026-12-14T18:30:00.123-06:00", "level": "info", "tag": "stats", "msg": "mode=demucs hit=100.0% ...", "mode": "demucs", "hit_pct": 100.0, "updates": 2875, "skipped": 49, "backlog_s": 0.0, "compute_s": 0.21, "fpp_errors": 0, "write_ms_p50": 5, "write_ms_p95": 7, "gate": "open", "relocks": 0}
+```
+
+`tag` is the bracketed prefix from the human format (`run`, `config`, `engine`, `fpp`, `icy`,
+`gate`, `face`, `stats`, `ffmpeg`), and `level` is `info`, `warning` or `error`. ffmpeg's own
+messages and crash tracebacks (in `exc`) are wrapped too, so every line parses.
+
 ## Tuning
 
 All knobs live in `config/config.yaml`; apply with `docker compose restart sidecar`.

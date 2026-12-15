@@ -30,6 +30,7 @@ import collections
 import numpy as np
 
 import config as cfgmod
+import logs
 from engine import Analyzer
 from faces import FaceRig, load_maps
 from fpp import FPPClient
@@ -39,8 +40,7 @@ from icy import IcyReader, set_title
 RUN = True
 
 
-def log(m):
-    sys.stderr.write(time.strftime("%H:%M:%S ") + m + "\n")
+log = logs.log
 
 
 def load_cfg():
@@ -51,13 +51,13 @@ def load_cfg():
         loaded = cfgmod.load(path, env=os.environ)
     except cfgmod.ConfigError as e:
         for w in e.warnings:
-            log(f"[config] warning: {w}")
+            log(f"[config] warning: {w}", level="warning")
         for m in e.errors:
-            log(f"[config] error: {m}")
-        log(f"[config] {path}: {len(e.errors)} error(s); fix and restart")
+            log(f"[config] error: {m}", level="error")
+        log(f"[config] {path}: {len(e.errors)} error(s); fix and restart", level="error")
         sys.exit(2)
     for w in loaded.warnings:
-        log(f"[config] warning: {w}")
+        log(f"[config] warning: {w}", level="warning")
     return loaded.cfg
 
 
@@ -70,23 +70,23 @@ def ffmpeg_pull(cfg):
     else:
         src = ["-reconnect", "1", "-reconnect_streamed", "1",
                "-reconnect_delay_max", str(u.get("reconnect_sec", 3)), "-i", u["url"]]
-    return subprocess.Popen(
+    return logs.spawn(
         ["ffmpeg", "-hide_banner", "-loglevel", "warning", *src,
          "-f", "s16le", "-acodec", "pcm_s16le", "-ar", str(u["sample_rate"]), "-ac", "2", "-"],
         stdin=subprocess.PIPE if u.get("metadata", True) else subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=sys.stderr, bufsize=0)
+        stdout=subprocess.PIPE, bufsize=0)
 
 
 def ffmpeg_push(cfg):
     u, r = cfg["upstream"], cfg["republish"]
     pw = os.environ.get("ICECAST_SOURCE_PASSWORD") or r["source_pass"]
     sink = f"icecast://{r['source_user']}:{pw}@{r['icecast_host']}:{r['icecast_port']}{r['mount']}"
-    return subprocess.Popen(
+    return logs.spawn(
         ["ffmpeg", "-hide_banner", "-loglevel", "warning",
          "-f", "s16le", "-ar", str(u["sample_rate"]), "-ac", "2", "-i", "-",
          "-acodec", "libmp3lame", "-b:a", f"{r['bitrate_kbps']}k",
          "-content_type", "audio/mpeg", "-f", "mp3", sink],
-        stdin=subprocess.PIPE, stderr=sys.stderr, bufsize=0)
+        stdin=subprocess.PIPE, bufsize=0)
 
 
 class Gate:
@@ -118,7 +118,7 @@ class Gate:
             try:
                 self.check()
             except Exception as e:
-                log(f"[gate] {e}")
+                log(f"[gate] {e}", level="warning")
             stop.wait(self.poll)
 
 
@@ -229,10 +229,27 @@ def face_worker(faces, analyzer, q, stop, stats):
         try:
             faces.show(*r)
         except Exception as e:
-            log(f"[face] {e}")
+            log(f"[face] {e}", level="error")
+
+
+def stats_report(mode, stats, backlog_s, compute_s, fpp_errors, latency, gate_open, relocks):
+    """the once-a-minute [stats] line, and the same numbers as fields for LOG_FORMAT=json."""
+    hit, miss, skip = stats["hit"], stats["miss"], stats.get("skip", 0)
+    tot = max(1, hit + miss)
+    text = (f"[stats] mode={mode} hit={100*hit/tot:.1f}% "
+            f"updates={hit + miss}/min skipped={skip} "
+            f"backlog={backlog_s:.1f}s compute={compute_s:.2f}s/block "
+            f"fpp_errors={fpp_errors} write_ms p50/p95={'%.0f/%.0f' % latency} "
+            f"gate={'open' if gate_open else 'closed'} relocks={relocks}")
+    fields = {"mode": mode, "hit_pct": round(100 * hit / tot, 2), "updates": hit + miss, "skipped": skip,
+              "backlog_s": round(backlog_s, 3), "compute_s": round(compute_s, 3), "fpp_errors": fpp_errors,
+              "write_ms_p50": round(latency[0], 1), "write_ms_p95": round(latency[1], 1),
+              "gate": "open" if gate_open else "closed", "relocks": relocks}
+    return text, fields
 
 
 def main():
+    logs.setup()
     cfg = load_cfg()
     sr = cfg["upstream"]["sample_rate"]
     s = cfg["sync"]
@@ -248,7 +265,8 @@ def main():
     need = getattr(analyzer.sep, "latency_s", 0.0)
     log(f"[run] mode={analyzer.mode} budget={budget:.1f}s separator latency={need:.1f}s + compute")
     if budget <= need:
-        log("[run] WARNING: delay_ms + face_offset_ms is below separator latency; faces will lag. Raise delay_ms.")
+        log("[run] WARNING: delay_ms + face_offset_ms is below separator latency; faces will lag. Raise delay_ms.",
+            level="warning")
 
     ring = collections.deque()
     faceq = queue.Queue()
@@ -286,7 +304,7 @@ def main():
                 log(f"[icy] now playing: {t}" + (f" (after {k} retries)" if k else ""))
                 return
             time.sleep(min(2 * (k + 1), 10))
-        log(f"[icy] metadata update FAILED after {tries} tries: {t}")
+        log(f"[icy] metadata update FAILED after {tries} tries: {t}", level="warning")
     log("[run] streaming")
 
     def shutdown(*_):
@@ -318,7 +336,8 @@ def main():
                     push.stdin.write(out)
                 except (BrokenPipeError, OSError) as e:
                     # v3.3 exited here (exit 0 -> docker restart -> After Hours reconnect). Respawn in place.
-                    log(f"[run] icecast push closed ({type(e).__name__}, ffmpeg rc={push.poll()}); respawning push")
+                    log(f"[run] icecast push closed ({type(e).__name__}, ffmpeg rc={push.poll()}); respawning push",
+                        level="warning")
                     try:
                         push.kill()
                     except Exception:
@@ -332,13 +351,11 @@ def main():
                     faces.song_starts.append(j)
                     threading.Thread(target=publish_title, args=(t,), daemon=True).start()
             if time.monotonic() > next_report:
-                tot = max(1, stats["hit"] + stats["miss"])
                 cs = list(analyzer.compute_s)
-                log(f"[stats] mode={analyzer.mode} hit={100*stats['hit']/tot:.1f}% "
-                    f"updates={stats['hit'] + stats['miss']}/min skipped={stats.get('skip', 0)} "
-                    f"backlog={analyzer.backlog_s():.1f}s compute={np.median(cs) if cs else 0:.2f}s/block "
-                    f"fpp_errors={faces.fpp.errors} write_ms p50/p95={'%.0f/%.0f' % faces.fpp.latency()} "
-                    f"gate={'open' if faces.gate.open else 'closed'} relocks={clock.relocks}")
+                text, fields = stats_report(analyzer.mode, stats, analyzer.backlog_s(),
+                                            float(np.median(cs)) if cs else 0, faces.fpp.errors,
+                                            faces.fpp.latency(), faces.gate.open, clock.relocks)
+                log(text, fields=fields)
                 stats["hit"] = stats["miss"] = stats["skip"] = 0
                 next_report = time.monotonic() + 60
     finally:

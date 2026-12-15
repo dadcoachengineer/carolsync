@@ -28,6 +28,7 @@ services:
     environment:
       CONFIG: /config/config.yaml
       ICECAST_SOURCE_PASSWORD: ${ICECAST_SOURCE_PASSWORD}
+      LOG_FORMAT: ${LOG_FORMAT:-human}   # json: one JSON object per line
     deploy:                            # GPU: remove this block on a CPU-only host (use analysis.mode: midside)
       resources:
         reservations:
