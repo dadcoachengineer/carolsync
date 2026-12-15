@@ -285,6 +285,9 @@ def build(draft, maps, fpp, gpu, maps_path):
         if not isinstance(p, dict):
             continue
         name, overlay, voice = p.get("name"), p.get("overlay"), p.get("voice") or "any"
+        if not all(isinstance(v, str) for v in (name, overlay, voice)):
+            problems.append("A prop's answers aren't names. Choose the layout again.")
+            continue
         if name not in maps:
             problems.append(f"{name}: not in the layout you chose. Choose the layout again.")
             continue

@@ -240,8 +240,11 @@ def test_build_writes_only_what_the_wizard_asked():
     ({"props": [{"name": DEMO, "overlay": "Small"}]}, "has 30 channels; the face needs 318"),
     ({"props": [{"name": DEMO, "overlay": DEMO, "voice": "tenor"}]}, "low, high or any"),
     ({"props": [{"name": DEMO, "overlay": DEMO}, {"name": DEMO, "overlay": DEMO}]}, "already used"),
+    ({"props": [{"name": DEMO, "overlay": {"name": DEMO}}]}, "aren't names"),
+    ({"props": [{"name": [DEMO], "overlay": DEMO, "voice": 1}]}, "aren't names"),
     ({"stream": " "}, "stream address"),
     ({"playlist": "Nope"}, "playlist"),
+    ({"playlist": {"name": "Radio"}}, "playlist"),
 ])
 def test_build_lists_problems_in_plain_words(over, words):
     with pytest.raises(sw.SetupError) as e:

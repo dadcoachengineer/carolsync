@@ -42,7 +42,13 @@ the last resort if `midside` reads too much of the band.
 4. `python sidecar/check.py config/config.yaml`, then `docker compose up -d`.
 
 A healthy start logs `[run] mode=midside ...`, and `curl -s localhost:8020/status | jq .mode`
-returns `"midside"`.
+returns `"midside"`. `install.sh` does all of this for you when it finds no NVIDIA GPU.
+
+## ARM computers
+
+CarolSync also builds on 64-bit ARM (a Raspberry Pi 5, an ARM server, Docker Desktop on an Apple
+Silicon Mac), in `midside` mode. The first build takes a few minutes longer there: one dependency
+has no ready-made ARM package, so the build compiles it.
 
 ## Tuning for midside
 
