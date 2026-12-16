@@ -76,8 +76,10 @@ The Sync card sets `sync.face_offset_ms` at once, between 0 and 10000 ms: the sl
 you release it, and -100, -10, +10, +100 or a typed value apply immediately. Mouths move before
 the sound: add. After the sound: subtract. The walkthrough is [calibration.md](calibration.md).
 
-It never writes `config.yaml`. A restart goes back to the file's value, so the card shows both
-values and the line to copy until they match. The last change wins: editing `face_offset_ms` in
+A change here isn't saved by itself: a restart goes back to `config.yaml`. While the two differ, the
+card says "Not saved" and offers **Save ... ms to config.yaml**, which writes just that value into the
+file (comments kept, with the config editor's checks and backup), so a restart keeps it. Save needs
+the config folder writable, like the config editor. The last change wins: editing `face_offset_ms` in
 `config.yaml` (by hand or in the editor below) replaces a value set with the slider.
 
 ## Logs
@@ -214,6 +216,7 @@ a token is set). Writes must be `Content-Type: application/json`.
 | `GET /api/faces/layout` | Each prop's node grid from its xLights model: `{"w", "h", "pts": [[node, row, col], ...]}` |
 | `GET /api/logs?since=N` | Log lines after sequence number `N` (the newest 200 without `since`), secrets masked |
 | `GET /api/sync`, `PUT /api/sync` | Read or set the running offset: `{"face_offset_ms": 2150}` |
+| `POST /api/sync/save` | `{}`: write the running offset into `config.yaml`. 409 if it isn't on a line the page can change, 403 if read-only, 422 if the file has other errors. Not open to connected apps |
 | `GET /api/config` | `config.yaml` as text (password masked), its `hash`, and whether saving is possible |
 | `POST /api/config/check` | `{"text": ...}`: the check result, with `live` and `restart` lists |
 | `PUT /api/config` | `{"text": ..., "base": <hash>}`: save. 409 if the file changed, 403 if read-only, 422 with the problems if it has errors |

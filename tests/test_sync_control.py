@@ -79,3 +79,65 @@ def test_setting_the_config_value_again_reads_as_config():
     c, _, _ = control()
     c.from_web(2300)
     assert c.from_web(2000)["source"] == "config"
+
+
+# ---- Save: the running value into config.yaml ----
+
+def test_save_writes_the_running_value_and_reads_as_config():
+    c, _, seen = control()
+    c.from_web(2300)
+    written = []
+    st = c.save(written.append)
+    assert written == [2300]
+    assert st["face_offset_ms"] == 2300 and st["config_face_offset_ms"] == 2300 and st["source"] == "config"
+    assert seen[-1] == (None, "[sync] face_offset_ms 2300 saved to config.yaml; a restart keeps it")
+
+
+def test_a_failed_save_changes_nothing():
+    c, _, seen = control()
+    c.from_web(2300)
+
+    def refuse(ms):
+        raise ValueError("not saved")
+    with pytest.raises(ValueError):
+        c.save(refuse)
+    st = c.state()
+    assert st["config_face_offset_ms"] == 2000 and st["source"] == "web" and "saved" not in seen[-1][1]
+    assert not c.own_save({"sync": {"face_offset_ms": 2300}}, ["sync.face_offset_ms"])
+
+
+def reload(c, sync, file_ms):
+    """what the watcher does when config.yaml's offset changes to file_ms."""
+    import sidecar
+    sidecar.apply_config({"sync": {"face_offset_ms": file_ms}}, ["sync.face_offset_ms"], None, None, sync, 2.0, c)
+
+
+def test_the_reload_a_save_causes_keeps_a_nudge_made_meanwhile():
+    c, sync, _ = control()
+    c.from_web(2300)
+    c.save(lambda ms: None)
+    c.from_web(2310)                                          # a nudge before the watcher sees the file
+    reload(c, sync, 2300)
+    st = c.state()
+    assert sync["face_offset"] == 2.31
+    assert st["face_offset_ms"] == 2310 and st["config_face_offset_ms"] == 2300 and st["source"] == "web"
+
+
+def test_after_that_reload_a_file_edit_wins_again():
+    c, sync, _ = control()
+    c.from_web(2300)
+    c.save(lambda ms: None)
+    reload(c, sync, 2300)
+    assert not c.own_save({"sync": {"face_offset_ms": 2300}}, ["sync.face_offset_ms"])
+    c.from_web(2310)
+    reload(c, sync, 2300)                                     # a hand edit back to the saved value
+    assert sync["face_offset"] == 2.3 and c.state()["source"] == "config"
+
+
+def test_a_different_value_in_the_file_wins_over_a_save():
+    c, sync, _ = control()
+    c.from_web(2300)
+    c.save(lambda ms: None)
+    reload(c, sync, 2450)                                     # edited by hand before the watcher saw the save
+    st = c.state()
+    assert sync["face_offset"] == 2.45 and st["config_face_offset_ms"] == 2450 and st["source"] == "config"

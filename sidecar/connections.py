@@ -8,6 +8,9 @@ save() changes that one value in config.yaml's text, so comments and layout stay
 the config editor: the same checks, conflict guard (base hash), backup and atomic write. Both
 settings take effect at the next start; the page then offers the sidecar's own restart (sidecar.py).
 
+The Sync card's Save uses the same one-value edit for sync.face_offset_ms (save_offset); that one
+applies live, through the hot-reload watcher.
+
 Home Assistant (MQTT) works the same way with three values: the broker's address (mqtt.host and
 mqtt.port), its user name (mqtt.username), and a password kept out of config.yaml, in the
 mqtt_password file next to it (MQTT_PASSWORD in .env wins). An empty address turns it off. A config
@@ -97,6 +100,22 @@ def upsert(text, section, key, value):
     lines = [ln if ln.endswith(("\n", "\r")) else ln + eol for ln in lines[:end]] + lines[end:]
     new = f"{indent or '  '}{key}: {json.dumps(value, ensure_ascii=False)}{eol}"
     return "".join(lines[:end]) + new + "".join(lines[end:])
+
+
+def change_only(text, data, section, key, value):
+    """set_value, then proof that the YAML now differs from data (text parsed) in section.key alone."""
+    new = set_value(text, section, key, value)
+    try:
+        check = yaml.safe_load(new)
+    except yaml.YAMLError:
+        check = None
+    if not isinstance(check, dict) or not isinstance(data.get(section), dict) or \
+            _get(check, section, key) != value or \
+            {k: v for k, v in check.items() if k != section} != {k: v for k, v in data.items() if k != section} or \
+            {k: v for k, v in check[section].items() if k != key} != \
+            {k: v for k, v in data[section].items() if k != key}:
+        raise ConnectionsError(f"This page couldn't change only {section}.{key}. {HAND_EDIT}", 409)
+    return new
 
 
 def _mqtt_address(d):
@@ -272,17 +291,7 @@ class Connections:
             raise ConnectionsError("Type the stream's address.")
         section, key = FIELDS[name]
         text, data = self._disk()
-        new = set_value(text, section, key, value)
-        try:
-            check = yaml.safe_load(new)
-        except yaml.YAMLError:
-            check = None
-        if not isinstance(check, dict) or not isinstance(data.get(section), dict) or \
-                _get(check, section, key) != value or \
-                {k: v for k, v in check.items() if k != section} != {k: v for k, v in data.items() if k != section} or \
-                {k: v for k, v in check[section].items() if k != key} != \
-                {k: v for k, v in data[section].items() if k != key}:
-            raise ConnectionsError(f"This page couldn't change only {section}.{key}. {HAND_EDIT}", 409)
+        new = change_only(text, data, section, key, value)
         try:
             result = self.editor.save(new, base)
         except EditorError as e:
@@ -291,3 +300,16 @@ class Connections:
             label = "radio station" if name == "stream" else "FPP address"
             self.log(f"[config] {label} changed on the Connections card; it applies at the next restart")
         return result
+
+    def save_offset(self, ms):
+        """sync.face_offset_ms in config.yaml set to ms, for the Sync card's Save (SyncControl.save).
+        The same edit, checks and write as save(); ConnectionsError, with a message for the user, if not saved."""
+        text, data = self._disk()
+        new = change_only(text, data, "sync", "face_offset_ms", ms)
+        try:
+            result = self.editor.save(new, digest(text))
+        except EditorError as e:
+            raise ConnectionsError(str(e), e.status) from None
+        if not result["ok"]:
+            raise ConnectionsError("Not saved: config.yaml has other errors. Fix them in the config editor "
+                                   f"(Check lists them): {'; '.join(result['errors'][:2])}", 422)

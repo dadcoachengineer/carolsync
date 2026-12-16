@@ -202,7 +202,7 @@ function renderProps(s) {
   $("singers").textContent = d.singers ? `${d.singers}${d.mode ? ` (${d.mode})` : ""}` : "-";
 }
 
-// ---- sync slider: PUT /api/sync applies face_offset_ms at once (never written to config.yaml) ----
+// ---- sync slider: PUT /api/sync applies face_offset_ms at once; POST /api/sync/save writes it to config.yaml ----
 
 const sync = { editing: false, state: null };
 
@@ -217,9 +217,11 @@ function showSync(st) {
   const differs = st.face_offset_ms !== st.config_face_offset_ms;
   $("sync-src").textContent = st.source === "web" ? "(set here)" : "(from config.yaml)";
   $("sync-note").textContent = differs
-    ? `config.yaml says ${st.config_face_offset_ms} ms; a restart goes back to it. To keep this value, set ` +
-      `face_offset_ms: ${st.face_offset_ms} under sync: in config.yaml.`
+    ? `Not saved: config.yaml says ${st.config_face_offset_ms} ms, and a restart goes back to it.`
     : "Same as config.yaml.";
+  $("sync-note").className = differs ? "warn small" : "muted small";
+  $("sync-save").hidden = !differs;
+  $("sync-save").textContent = `Save ${st.face_offset_ms} ms to config.yaml`;
   $("sync-reset").hidden = !differs;
   $("sync-reset").textContent = `Back to config.yaml (${st.config_face_offset_ms} ms)`;
   $("sync-warn").hidden = st.budget_ok;
@@ -246,6 +248,22 @@ async function setOffset(ms) {
   }
 }
 
+async function saveOffset() {
+  $("sync-err").textContent = "";
+  $("sync-save").disabled = true;
+  try {
+    const r = await fetch("/api/sync/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    if (r.status === 401) { window.location.assign("/login"); return; }
+    const body = await r.json();
+    if (!r.ok) { $("sync-err").textContent = body.error || `not saved (${r.status})`; return; }
+    showSync(body);
+  } catch (e) {
+    $("sync-err").textContent = "No connection to the sidecar; not saved.";
+  } finally {
+    $("sync-save").disabled = false;
+  }
+}
+
 function clampOffset(v) {
   const max = sync.state ? sync.state.max_ms : 10000;
   return Math.max(0, Math.min(max, Math.round(v)));
@@ -265,6 +283,7 @@ function wireSync() {
     setOffset(clampOffset(sync.state.face_offset_ms + Number(b.dataset.step)));
   }));
   $("sync-reset").addEventListener("click", () => sync.state && setOffset(sync.state.config_face_offset_ms));
+  $("sync-save").addEventListener("click", saveOffset);
 }
 
 // ---- config editor: GET/PUT /api/config, POST /api/config/check ----
