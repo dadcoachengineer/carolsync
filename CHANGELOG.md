@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The Sync card can save. A value set with the slider or the nudge buttons used to be lost at the
+  next restart unless you copied it into `config.yaml` by hand, and the card only said so in small
+  print. Now the card says "Not saved" while the two differ, and **Save ... ms to config.yaml**
+  writes just that value into the file (comments kept, same checks and backup as the config editor),
+  so a restart keeps it. It's for the web page only: the FPP plugin's sync control still sets the
+  running value (#88).
+
 ## 0.4.1 (2026-12-15): better mouths, faster restarts
 
 ### Fixed

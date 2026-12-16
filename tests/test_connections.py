@@ -239,3 +239,73 @@ def test_restart_route_refusal_is_409(setup):
 def test_set_value_keeps_characters_beyond_ascii():
     out = set_value(TEXT, "upstream", "url", "https://radio.example.com/🎄/Noël.mp3")
     assert yaml.safe_load(out)["upstream"]["url"] == "https://radio.example.com/🎄/Noël.mp3"
+
+
+# ---- the Sync card's Save: sync.face_offset_ms ----
+
+def sync_client(conn, offset_ms=2000, **kw):
+    from sync_control import SyncControl
+    sync = {"face_offset": offset_ms / 1000.0, "delay_ms": 2500}
+    ctl = SyncControl(sync, 2000, 2.0)
+    app = make_app(lambda: {}, sync=ctl, editor=conn.editor, connections=conn, **kw)
+    return TestClient(app, base_url="http://127.0.0.1:8020"), ctl
+
+
+def test_save_offset_changes_one_line_and_keeps_comments(setup):
+    conn, path, seen, _ = setup
+    conn.save_offset(2090)
+    assert path.read_text() == TEXT.replace("face_offset_ms: 2000        #", "face_offset_ms: 2090        #")
+    assert any(m.startswith("[config] saved from the web UI") for m in seen)
+
+
+@pytest.mark.parametrize("text", [TEXT.replace("sync:\n  face_offset_ms: 2000        # calibrated by eye\n",
+                                               "sync: {face_offset_ms: 2000}\n"),
+                                  TEXT.replace("face_offset_ms: 2000", "face_offset_ms: &o 2000")])
+def test_save_offset_refuses_what_it_cannot_change_safely(setup, text):
+    conn, path, _, _ = setup
+    path.write_text(text)
+    with pytest.raises(ConnectionsError) as e:
+        conn.save_offset(2090)
+    assert e.value.status == 409 and path.read_text() == text
+
+
+def test_save_offset_refuses_a_config_with_other_errors(setup):
+    conn, path, _, _ = setup
+    bad = TEXT.replace("https://radio.example.com/stream.mp3", "ftp://radio.example.com/stream.mp3")
+    path.write_text(bad)
+    with pytest.raises(ConnectionsError) as e:
+        conn.save_offset(2090)
+    assert e.value.status == 422 and "other errors" in str(e.value) and path.read_text() == bad
+
+
+def test_api_sync_save(setup):
+    conn, path, _, _ = setup
+    c, ctl = sync_client(conn)
+    c.put("/api/sync", json={"face_offset_ms": 2090})
+    r = c.post("/api/sync/save", json={})
+    assert r.status_code == 200
+    assert r.json()["config_face_offset_ms"] == 2090 and r.json()["source"] == "config"
+    assert yaml.safe_load(path.read_text())["sync"]["face_offset_ms"] == 2090
+
+
+def test_api_sync_save_refusal_is_shown(setup):
+    conn, path, _, _ = setup
+    path.write_text(TEXT.replace("sync:\n  face_offset_ms: 2000        # calibrated by eye\n",
+                                 "sync: {face_offset_ms: 2000}\n"))
+    c, ctl = sync_client(conn, offset_ms=2090)
+    r = c.post("/api/sync/save", json={})
+    assert r.status_code == 409 and "config editor" in r.json()["error"]
+    assert ctl.state()["config_face_offset_ms"] == 2000
+
+
+def test_api_sync_save_is_for_signed_in_browsers_only(setup):
+    from pairing import DEVICE_ROUTES
+    conn, *_ = setup
+    assert ("POST", "/api/sync/save") not in DEVICE_ROUTES               # a connected app's key can't save
+    c, _ = sync_client(conn, token="sync-save-token-0123456789")
+    c.base_url = "http://cs.lan:8020"
+    assert c.post("/api/sync/save", json={}).status_code == 401
+    h = {"Authorization": "Bearer sync-save-token-0123456789", "Origin": "https://evil.example"}
+    assert c.post("/api/sync/save", json={}, headers=h).status_code == 403
+    no_editor = TestClient(make_app(lambda: {}, sync=sync_client(conn)[1]), base_url="http://127.0.0.1:8020")
+    assert no_editor.post("/api/sync/save", json={}).status_code == 404

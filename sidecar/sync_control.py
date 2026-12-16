@@ -2,8 +2,10 @@
 The running face_offset_ms, shared by hot reload (config.yaml) and the web UI's sync slider.
 
 The last change wins. A change from the web UI applies at once and holds until config.yaml's
-face_offset_ms is edited or the sidecar restarts; it is never written to disk (save it in config.yaml,
-by hand or in the config editor). state() reports both values so the page can show what to put in config.yaml.
+face_offset_ms is edited or the sidecar restarts. save() writes the running value into config.yaml (the
+Sync card's Save), so a restart keeps it; state() reports both values so the page can show they differ.
+The reload that save() itself causes leaves the running offset alone (own_save), so a nudge made in
+the moment before the watcher notices the file is not undone.
 
 Wraps the main loop's sync dict ({"face_offset": seconds, "delay_ms": ms}), which the loop reads for
 every frame it queues, so a change applies to frames queued from then on.
@@ -27,6 +29,7 @@ class SyncControl:
         self.source = "config"
         self.log = log or (lambda m, **k: None)
         self._lock = threading.Lock()
+        self._saved = None                            # the value save() wrote, until the reload it causes
 
     def running_ms(self):
         return int(round(self.sync["face_offset"] * 1000))
@@ -42,11 +45,31 @@ class SyncControl:
                     "budget_ok": self.budget_ok(ms), "min_ms": 0, "max_ms": MAX_OFFSET_MS}
 
     def note_config(self, new, paths):
-        """after hot reload applied a validated config.yaml (apply_live already set the dict)."""
-        if _touched(paths):
-            with self._lock:
+        """after hot reload applied a validated config.yaml (apply_live already set the dict, unless
+        own_save said to leave it)."""
+        with self._lock:
+            self._saved = None
+            if _touched(paths):
                 self.config_ms = int(round(new["sync"]["face_offset_ms"]))
-                self.source = "config"
+                self.source = "config" if self.running_ms() == self.config_ms else "web"
+
+    def own_save(self, new, paths):
+        """True when this reload is the one save() caused: config.yaml's offset is the value it wrote.
+        The caller then leaves the running offset as it is."""
+        with self._lock:
+            return self._saved is not None and _touched(paths) and \
+                int(round(new["sync"]["face_offset_ms"])) == self._saved
+
+    def save(self, write):
+        """write the running offset into config.yaml with write(ms), which raises (with a message for
+        the user) if it can't. Returns the new state."""
+        ms = self.running_ms()
+        write(ms)
+        with self._lock:
+            self.config_ms = self._saved = ms
+            self.source = "config" if self.running_ms() == ms else "web"
+        self.log(f"[sync] face_offset_ms {ms} saved to config.yaml; a restart keeps it")
+        return self.state()
 
     def from_web(self, value, source="the web UI"):
         """set the running offset from the web UI. ValueError (shown to the user) if out of range."""
