@@ -1,5 +1,21 @@
 # Upgrading
 
+## 0.4.1 to 0.4.2
+
+No config changes are needed. The Sync card's new **Save** writes `config.yaml`, so it needs the
+config folder writable by the sidecar, the same as the config editor (install.sh arranges it). Without
+that, the card says which line to set instead.
+
+```bash
+git pull
+docker compose build sidecar
+docker compose up -d
+```
+
+Update the FPP plugin too (FPP's Plugin Manager, or `git pull` in its folder) to get the same Save
+in its Sync section. Each works with the other's older version: an older plugin just has no Save,
+and the new plugin hides Save with CarolSync 0.4.1.
+
 ## 0.4.0 to 0.4.1
 
 No config changes are needed. Two new mouth settings, `analysis.visemes.hold_vowel` and
