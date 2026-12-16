@@ -151,6 +151,11 @@ To install without the script and wizard, or to see every setting: [docs/manual-
 - Pitch-based voice split can't tell a tenor duet from a single tenor; everyone sings both.
 - One stream, one host, up to a handful of props per instance (tested with three).
 
+## Help
+
+Questions, setups and ideas: [Discussions](https://github.com/dadcoachengineer/carolsync/discussions).
+Something broken: [open an issue](https://github.com/dadcoachengineer/carolsync/issues).
+
 ## Development
 
 ```bash
