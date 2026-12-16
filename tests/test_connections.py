@@ -298,10 +298,10 @@ def test_api_sync_save_refusal_is_shown(setup):
     assert ctl.state()["config_face_offset_ms"] == 2000
 
 
-def test_api_sync_save_is_for_signed_in_browsers_only(setup):
+def test_api_sync_save_needs_sign_in_or_an_app_key_and_same_origin(setup):
     from pairing import DEVICE_ROUTES
     conn, *_ = setup
-    assert ("POST", "/api/sync/save") not in DEVICE_ROUTES               # a connected app's key can't save
+    assert ("POST", "/api/sync/save") in DEVICE_ROUTES                   # the FPP plugin saves the same way
     c, _ = sync_client(conn, token="sync-save-token-0123456789")
     c.base_url = "http://cs.lan:8020"
     assert c.post("/api/sync/save", json={}).status_code == 401
@@ -309,3 +309,14 @@ def test_api_sync_save_is_for_signed_in_browsers_only(setup):
     assert c.post("/api/sync/save", json={}, headers=h).status_code == 403
     no_editor = TestClient(make_app(lambda: {}, sync=sync_client(conn)[1]), base_url="http://127.0.0.1:8020")
     assert no_editor.post("/api/sync/save", json={}).status_code == 404
+
+
+def test_sync_state_says_whether_it_can_save(setup, monkeypatch):
+    conn, *_ = setup
+    c, _ = sync_client(conn)
+    assert c.get("/api/sync").json()["can_save"] is True
+    assert c.put("/api/sync", json={"face_offset_ms": 2100}).json()["can_save"] is True
+    monkeypatch.setattr(conn.editor, "writable", lambda: (False, "read-only"))
+    assert c.get("/api/sync").json()["can_save"] is False
+    no_editor = TestClient(make_app(lambda: {}, sync=sync_client(conn)[1]), base_url="http://127.0.0.1:8020")
+    assert no_editor.get("/api/sync").json()["can_save"] is False

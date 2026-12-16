@@ -8,8 +8,9 @@
   next restart unless you copied it into `config.yaml` by hand, and the card only said so in small
   print. Now the card says "Not saved" while the two differ, and **Save ... ms to config.yaml**
   writes just that value into the file (comments kept, same checks and backup as the config editor),
-  so a restart keeps it. It's for the web page only: the FPP plugin's sync control still sets the
-  running value (#88).
+  so a restart keeps it (#88). A connected app's key can save the offset too, so the FPP plugin's
+  Sync section can offer the same Save; the sync state's new `can_save` says whether saving is
+  possible (the config folder must be writable). Nothing else in `config.yaml` is open to app keys.
 
 ## 0.4.1 (2026-12-15): better mouths, faster restarts
 

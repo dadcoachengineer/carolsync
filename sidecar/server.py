@@ -18,8 +18,9 @@ HTTP status server: FastAPI on uvicorn in a background thread (server.host:serve
   GET /api/sync  the running face_offset_ms and what config.yaml says (sync_control.py); when a
   PUT /api/sync  SyncControl is given. PUT {"face_offset_ms": n} applies n at once (0..10000).
                  Status events then carry "sync" too.
-  POST /api/sync/save  write the running face_offset_ms into config.yaml (with a ConfigEditor), so a
-                 restart keeps it. Browsers only: a connected app's key doesn't reach it.
+  POST /api/sync/save  write the running face_offset_ms into config.yaml (with Connections), so a
+                 restart keeps it. The sync state's can_save says whether it can (a connected app's key
+                 reaches it too, so the FPP plugin saves the same way as this page).
   GET  /api/config        config.yaml as text (password masked), its hash, whether saving is possible
   POST /api/config/check  {"text"}: check.py's checks plus which changes apply live / need a restart
   PUT  /api/config        {"text", "base"}: save (config_editor.py); 409 if the file changed since
@@ -201,12 +202,16 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
     def sse(name, payload):
         return f"event: {name}\ndata: {json.dumps(payload, separators=(',', ':'))}\n\n"
 
+    def sync_view():
+        """the sync state, plus can_save: whether POST /api/sync/save can write config.yaml."""
+        return dict(sync.state(), can_save=connections is not None and connections.editor.writable()[0])
+
     def status_event():
         snap = snapshot()
         ok, checks = health(snap, stale_s)
         payload = {"status": snap, "health": {"ok": ok, "checks": checks}, "auth": token is not None}
         if sync is not None:
-            payload["sync"] = sync.state()
+            payload["sync"] = sync_view()
         if pairing is not None:
             payload["pairing"] = {"pending": pairing.pending(), "devices": pairing.devices()}
         return sse("status", payload)
@@ -224,7 +229,7 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
     if sync is not None:
         @app.get("/api/sync")
         def get_sync():
-            return sync.state()
+            return sync_view()
 
         @app.put("/api/sync")
         async def put_sync(request: Request):
@@ -237,7 +242,8 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
             if not isinstance(body, dict) or "face_offset_ms" not in body:
                 return JSONResponse({"error": 'expected {"face_offset_ms": <milliseconds>}'}, status_code=400)
             try:
-                return sync.from_web(body["face_offset_ms"])
+                sync.from_web(body["face_offset_ms"])
+                return sync_view()
             except ValueError as e:
                 return JSONResponse({"error": str(e)}, status_code=400)
 
@@ -245,9 +251,10 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
         @app.post("/api/sync/save")
         async def save_sync():
             try:
-                return await run_in_threadpool(sync.save, connections.save_offset)     # file I/O and checks
+                await run_in_threadpool(sync.save, connections.save_offset)            # file I/O and checks
             except ConnectionsError as e:
                 return JSONResponse({"error": str(e)}, status_code=e.status)
+            return sync_view()
 
     if tail is not None:
         @app.get("/api/logs")
