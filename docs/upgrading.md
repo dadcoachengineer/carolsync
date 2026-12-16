@@ -1,5 +1,16 @@
 # Upgrading
 
+Each section below lists the steps for one release. Two things apply to every upgrade:
+
+- **Installed at a tag?** If you checked out a release tag (`git checkout v0.4.1`), `git pull` stops
+  with "You are not currently on a branch". Use `git fetch --tags && git checkout v0.4.2` (the
+  release you want) in place of `git pull`, then build and start as usual. Or
+  `git checkout main` once, and `git pull` works from then on.
+- **Upgrading keeps your connections.** The config folder carries the access code, the web password
+  and the keys of connected apps, so the FPP plugin and Home Assistant keep working. Setting
+  CarolSync up again (a fresh clone with a new config folder) starts with no keys: connect the FPP
+  plugin again ([Connected apps](web-ui.md#connected-apps)).
+
 ## 0.4.1 to 0.4.2
 
 No config changes are needed. The Sync card's new **Save** writes `config.yaml`, so it needs the

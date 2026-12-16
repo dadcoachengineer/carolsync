@@ -139,7 +139,7 @@ for _ in $(seq 1 60); do
     say "Open this address in a browser on your network to finish setting up CarolSync:"
     printf '%s\n' "$lines" | grep -o 'http://[^ "]*' | sed 's/^/  /'
     say ""
-    say "The first browser to open it chooses the password for the CarolSync web page."
+    say "Open it now: the first browser to open it chooses the password for the CarolSync web page."
     exit 0
   fi
   sleep 2

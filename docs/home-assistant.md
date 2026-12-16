@@ -23,12 +23,15 @@ In Home Assistant the device appears under Settings > Devices & services > MQTT,
 | Faces singing | On while your radio playlist plays in FPP and the faces move |
 | Now playing | The song on the radio, as the station names it |
 | On time | Face updates on time in the last minute, in percent |
-| Face offset | The running face offset in milliseconds, as the Sync card sets it. A restart goes back to `config.yaml`'s value. |
+| Face offset | The running face offset in milliseconds, as the Sync card sets it. A restart goes back to `config.yaml`'s value; the Sync card's **Save** keeps it. |
 | Restart | CarolSync's own clean restart, as **Restart now** on its web page |
 | Stream restarts, FPP errors, Version | Diagnostic entities, under the device |
 
 State updates every 5 seconds. Add the entities to a dashboard card like any other device, or use
 Running and Faces singing in automations.
+
+When CarolSync itself is stopped, its own web page can't say so, since the same container serves it.
+Home Assistant's Running entity can: it turns off when CarolSync stops.
 
 ## Where things are kept
 
