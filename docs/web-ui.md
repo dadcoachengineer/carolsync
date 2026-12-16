@@ -142,7 +142,8 @@ the access code private. To keep the editor check-only, mount the folder read-on
 
 Browsers sign in with the web password chosen on the first visit. The Sign-in card changes it, which
 signs every other browser out. A forgotten password: delete `web_password` from the config folder
-(`sudo rm config/web_password`), and the next visit asks for a new one, as on the first run.
+(`sudo rm config/web_password`), and the next visit asks for a new one, as on the first run. Open
+the page right away: until a password is chosen, the first browser to open it chooses one.
 
 Scripts and tools that can't type a password, such as curl or Prometheus, send the access code as
 `Authorization: Bearer <code>`. The Sign-in card shows it (Show, Copy) and can replace it with a new
