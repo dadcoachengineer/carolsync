@@ -202,6 +202,7 @@ def test_pairing_over_http(tmp_path):
     assert c.get("/status", headers=dev).status_code == 200
     assert c.get("/api/faces", headers=dev).status_code == 200
     assert c.get("/api/faces/layout", headers=dev).status_code == 200
+    assert c.post("/api/sync/save", json={}, headers=dev).status_code == 404       # allowed through; no sync here
     for path in ("/api/pair", "/api/config", "/api/logs", "/events"):              # never beyond its routes
         assert c.get(path, headers=dev).status_code == 401, path
     assert c.post("/api/pair/decide", json={"id": "x", "allow": True}, headers=dev).status_code == 401

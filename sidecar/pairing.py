@@ -16,7 +16,8 @@ collect its key); at most MAX_PENDING wait at once, one per client address (a ne
 the old one), and one address may ask REQUESTS_PER_MIN times a minute.
 
 Device tokens are kept as SHA-256 hashes in devices.json next to config.yaml (mode 0600). A device
-token reaches only DEVICE_ROUTES (status, faces, sync): never the config editor, the log or pairing.
+token reaches only DEVICE_ROUTES (status, faces, sync, and saving the sync offset to config.yaml):
+never the config editor, the log or pairing.
 Remove a device in the web UI to revoke its token.
 """
 import collections
@@ -36,7 +37,7 @@ MAX_DEVICES = 20
 MAX_CODE_TRIES = 3
 NAME_MAX = 60
 DEVICE_ROUTES = (("GET", "/status"), ("GET", "/metrics"), ("GET", "/api/faces"), ("GET", "/api/faces/layout"),
-                 ("GET", "/api/sync"), ("PUT", "/api/sync"))
+                 ("GET", "/api/sync"), ("PUT", "/api/sync"), ("POST", "/api/sync/save"))
 _UNSAFE = re.compile(r"[^\w .,:()'@/+-]", re.UNICODE)
 
 

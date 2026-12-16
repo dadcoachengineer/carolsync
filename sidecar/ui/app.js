@@ -216,11 +216,11 @@ function showSync(st) {
   }
   const differs = st.face_offset_ms !== st.config_face_offset_ms;
   $("sync-src").textContent = st.source === "web" ? "(set here)" : "(from config.yaml)";
-  $("sync-note").textContent = differs
-    ? `Not saved: config.yaml says ${st.config_face_offset_ms} ms, and a restart goes back to it.`
-    : "Same as config.yaml.";
+  $("sync-note").textContent = !differs ? "Same as config.yaml."
+    : `Not saved: config.yaml says ${st.config_face_offset_ms} ms, and a restart goes back to it.` +
+      (st.can_save ? "" : ` To keep this value, set face_offset_ms: ${st.face_offset_ms} under sync: in config.yaml.`);
   $("sync-note").className = differs ? "warn small" : "muted small";
-  $("sync-save").hidden = !differs;
+  $("sync-save").hidden = !differs || !st.can_save;
   $("sync-save").textContent = `Save ${st.face_offset_ms} ms to config.yaml`;
   $("sync-reset").hidden = !differs;
   $("sync-reset").textContent = `Back to config.yaml (${st.config_face_offset_ms} ms)`;

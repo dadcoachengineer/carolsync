@@ -79,7 +79,8 @@ the sound: add. After the sound: subtract. The walkthrough is [calibration.md](c
 A change here isn't saved by itself: a restart goes back to `config.yaml`. While the two differ, the
 card says "Not saved" and offers **Save ... ms to config.yaml**, which writes just that value into the
 file (comments kept, with the config editor's checks and backup), so a restart keeps it. Save needs
-the config folder writable, like the config editor. The last change wins: editing `face_offset_ms` in
+the config folder writable, like the config editor; without that, the card says which line to set
+instead. The FPP plugin's Sync section works the same way. The last change wins: editing `face_offset_ms` in
 `config.yaml` (by hand or in the editor below) replaces a value set with the slider.
 
 ## Logs
@@ -189,8 +190,8 @@ by asking, and you allow them here:
 3. The app gets its own key and appears under Connected apps. Remove takes the key away; your access
    code doesn't change.
 
-A connected app's key reaches only the status, the face preview data and the sync offset: never the
-config editor, the log or connections. Keys are kept as hashes in `devices.json` next to
+A connected app's key reaches only the status, the face preview data and the sync offset (setting it,
+and saving it to `config.yaml`): never the config editor, the log or connections. Keys are kept as hashes in `devices.json` next to
 `config.yaml`, so allowing an app needs the same write access as saving from the editor. Requests
 expire after 5 minutes; at most 3 wait at once, one per address. Requests, answers and removals are
 logged (`[pair]`), without keys.
@@ -216,7 +217,7 @@ a token is set). Writes must be `Content-Type: application/json`.
 | `GET /api/faces/layout` | Each prop's node grid from its xLights model: `{"w", "h", "pts": [[node, row, col], ...]}` |
 | `GET /api/logs?since=N` | Log lines after sequence number `N` (the newest 200 without `since`), secrets masked |
 | `GET /api/sync`, `PUT /api/sync` | Read or set the running offset: `{"face_offset_ms": 2150}` |
-| `POST /api/sync/save` | `{}`: write the running offset into `config.yaml`. 409 if it isn't on a line the page can change, 403 if read-only, 422 if the file has other errors. Not open to connected apps |
+| `POST /api/sync/save` | `{}`: write the running offset into `config.yaml`. 409 if it isn't on a line the page can change, 403 if read-only, 422 if the file has other errors. `can_save` in the sync state says whether it can |
 | `GET /api/config` | `config.yaml` as text (password masked), its `hash`, and whether saving is possible |
 | `POST /api/config/check` | `{"text": ...}`: the check result, with `live` and `restart` lists |
 | `PUT /api/config` | `{"text": ..., "base": <hash>}`: save. 409 if the file changed, 403 if read-only, 422 with the problems if it has errors |
