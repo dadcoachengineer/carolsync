@@ -88,7 +88,8 @@ def signature(path):
 
 class ConfigWatcher:
     def __init__(self, path, running, apply, log, poll_s=2.0, settle_s=0.25, env=None, sig=None):
-        """running: the config dict the pipeline started with. apply(new_cfg, live_paths) -> None.
+        """running: the config dict the pipeline started with. apply(new_cfg, live_paths) -> the paths
+        it changed, for the log, or None for all of them.
         sig: signature(path) taken when `running` was loaded, so an edit made while the pipeline was
         starting up is still noticed."""
         self.path, self.running, self.apply, self.log = path, running, apply, log
@@ -144,13 +145,15 @@ class ConfigWatcher:
                 self.log("[config] reloaded: no changes")
             return
         try:
-            self.apply(new, live)
+            applied = self.apply(new, live)
         except Exception as e:                      # a failed apply must not take the pipeline down
             self.log(f"[config] live apply failed ({type(e).__name__}: {e}); still running the previous "
                      "config", level="error")
             return
         self.reloads += 1
-        shown = [f"{p} {_get(self.running, p)!r} -> {_get(new, p)!r}" for p in live[:6]]
-        more = f" and {len(live) - 6} more" if len(live) > 6 else ""
-        self.log(f"[config] applied live: {'; '.join(shown)}{more}")
+        logged = live if applied is None else [p for p in live if p in applied]
+        shown = [f"{p} {_get(self.running, p)!r} -> {_get(new, p)!r}" for p in logged[:6]]
+        more = f" and {len(logged) - 6} more" if len(logged) > 6 else ""
+        if logged:                                  # Save's own reload changes nothing that runs
+            self.log(f"[config] applied live: {'; '.join(shown)}{more}")
         self.running = merge_live(self.running, new, live)

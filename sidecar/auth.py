@@ -297,8 +297,9 @@ def host_name(host_header):
 class Guard:
     def __init__(self, token=None, clock=time.monotonic, device=None, device_routes=(), open_paths=(),
                  passwords=None, token_from_env=False, log=None):
-        """device: optional callable(token) -> True for a paired device's token, which then reaches only
-        device_routes ((method, path) pairs). open_paths: more paths that need no credentials.
+        """device: optional callable(token) -> the paired device's name (or True) for its token, which then
+        reaches only device_routes ((method, path) pairs); request.state.device holds the name.
+        open_paths: more paths that need no credentials.
         passwords: optional Passwords; browsers then sign in with the web password (see the top).
         token_from_env: the token is CAROLSYNC_TOKEN, so the dashboard can't replace it."""
         self.token = token
@@ -319,9 +320,11 @@ class Guard:
         bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else None
         if bearer is not None and hmac.compare_digest(bearer.encode(), self.token.encode()):
             return True
-        if bearer and self.device is not None and (request.method, request.url.path) in self.device_routes \
-                and self.device(bearer):
-            return True
+        if bearer and self.device is not None and (request.method, request.url.path) in self.device_routes:
+            who = self.device(bearer)
+            if who:
+                request.state.device = who if isinstance(who, str) else "a connected app"
+                return True
         cookie = request.cookies.get(COOKIE, "")
         return bool(cookie) and hmac.compare_digest(cookie.encode(), self.session.encode())
 

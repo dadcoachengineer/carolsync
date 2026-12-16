@@ -39,6 +39,7 @@ A failure to bind (port in use) is logged and the pipeline keeps running: the li
 than the status page, and a dead /healthz is itself the signal.
 """
 import asyncio
+import functools
 import json
 import math
 import os
@@ -181,7 +182,7 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
     app.state.streams = 0
     access = dict(passwords=passwords, token_from_env=token_from_env, log=log)
     if pairing is not None:
-        auth.install(app, auth.Guard(token, device=pairing.check, device_routes=DEVICE_ROUTES,
+        auth.install(app, auth.Guard(token, device=pairing.name_of, device_routes=DEVICE_ROUTES,
                                      open_paths=("/api/pair/request", "/api/pair/poll"), **access))
     else:
         auth.install(app, auth.Guard(token, **access))
@@ -201,6 +202,11 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
 
     def sse(name, payload):
         return f"event: {name}\ndata: {json.dumps(payload, separators=(',', ':'))}\n\n"
+
+    def source(request):
+        """who made a change, for the log: a connected app by its name, else the web UI."""
+        name = getattr(request.state, "device", None)
+        return f"the connected app {name}" if name else "the web UI"
 
     def sync_view():
         """the sync state, plus can_save: whether POST /api/sync/save can write config.yaml."""
@@ -242,16 +248,17 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
             if not isinstance(body, dict) or "face_offset_ms" not in body:
                 return JSONResponse({"error": 'expected {"face_offset_ms": <milliseconds>}'}, status_code=400)
             try:
-                sync.from_web(body["face_offset_ms"])
+                sync.from_web(body["face_offset_ms"], source=source(request))
                 return sync_view()
             except ValueError as e:
                 return JSONResponse({"error": str(e)}, status_code=400)
 
     if sync is not None and connections is not None:
         @app.post("/api/sync/save")
-        async def save_sync():
+        async def save_sync(request: Request):
+            write = functools.partial(connections.save_offset, source=source(request))
             try:
-                await run_in_threadpool(sync.save, connections.save_offset)            # file I/O and checks
+                await run_in_threadpool(sync.save, write)                              # file I/O and checks
             except ConnectionsError as e:
                 return JSONResponse({"error": str(e)}, status_code=e.status)
             return sync_view()

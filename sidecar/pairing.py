@@ -117,14 +117,19 @@ class Pairing:
 
     def check(self, token):
         """True when token belongs to a paired device."""
+        return self.name_of(token) is not None
+
+    def name_of(self, token):
+        """the paired device's name for token, or None, so the log can say which app made a change."""
         if not isinstance(token, str) or not token:
-            return False
+            return None
         h = _digest(token)
         with self._lock:
-            hashes = [d["hash"] for d in self._devices]
-        found = False
-        for x in hashes:                                # no early exit: same time for any token
-            found |= hmac.compare_digest(h, x)
+            devices = [(d["hash"], d["name"]) for d in self._devices]
+        found = None
+        for x, name in devices:                         # no early exit: same time for any token
+            if hmac.compare_digest(h, x):
+                found = name
         return found
 
     # ---- requests ----

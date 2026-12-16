@@ -167,7 +167,8 @@ class ConfigEditor:
         except cfgmod.ConfigError:
             return None
 
-    def save(self, text, base_hash):
+    def save(self, text, base_hash, source="the web UI"):
+        """source: who asked, for the log line."""
         _size_ok(text)
         _no_aliases(text)
         with self._lock:
@@ -185,7 +186,7 @@ class ConfigEditor:
             if result["unchanged"]:
                 return dict(result, saved=False, hash=digest(disk))
             self._write(text)
-        self.log(f"[config] saved from the web UI: {os.path.basename(self.path)} ({len(text.encode())} bytes; "
+        self.log(f"[config] saved from {source}: {os.path.basename(self.path)} ({len(text.encode())} bytes; "
                  f"previous kept as {os.path.basename(self.path)}.bak)")
         return dict(result, saved=True, hash=digest(text))
 

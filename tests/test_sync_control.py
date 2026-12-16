@@ -123,6 +123,17 @@ def test_the_reload_a_save_causes_keeps_a_nudge_made_meanwhile():
     assert st["face_offset_ms"] == 2310 and st["config_face_offset_ms"] == 2300 and st["source"] == "web"
 
 
+def test_the_reload_a_save_causes_reports_no_offset_applied():
+    import sidecar
+    c, sync, _ = control()
+    c.from_web(2300)
+    c.save(lambda ms: None)
+    assert sidecar.apply_config({"sync": {"face_offset_ms": 2300}}, ["sync.face_offset_ms"],
+                                None, None, sync, 2.0, c) == []
+    assert sidecar.apply_config({"sync": {"face_offset_ms": 2400}}, ["sync.face_offset_ms"],
+                                None, None, sync, 2.0, c) == ["sync.face_offset_ms"]
+
+
 def test_after_that_reload_a_file_edit_wins_again():
     c, sync, _ = control()
     c.from_web(2300)

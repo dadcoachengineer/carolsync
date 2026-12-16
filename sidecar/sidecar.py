@@ -300,10 +300,12 @@ def apply_live(new, paths, faces, analyzer, sync, separator_latency):
 
 def apply_config(new, paths, faces, analyzer, sync, separator_latency, control):
     """the hot-reload apply: apply_live, then tell the sync control what config.yaml now says. The
-    reload caused by the Sync card's Save keeps the running offset (SyncControl.own_save)."""
+    reload caused by the Sync card's Save keeps the running offset (SyncControl.own_save). Returns the
+    paths applied, for the [config] log line."""
     live = [p for p in paths if p != "sync.face_offset_ms"] if control.own_save(new, paths) else paths
     apply_live(new, live, faces, analyzer, sync, separator_latency)
     control.note_config(new, paths)
+    return live
 
 
 def start_server(cfg, tel, sync=None, editor=None, restart=None):
