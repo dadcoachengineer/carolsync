@@ -89,6 +89,17 @@ def test_live_edit_is_applied(tmp_path):
     assert r.w.running["sync"]["face_offset_ms"] == 2150
 
 
+def test_the_log_names_only_what_apply_changed(tmp_path):
+    """Save's own reload doesn't apply the offset again (#89), so it isn't logged as a change (#94)."""
+    r = Rig(tmp_path)
+    r.w.apply = lambda new, paths: [p for p in paths if p != "sync.face_offset_ms"]
+    assert r.edit(sync={"face_offset_ms": 2150})
+    assert not any("applied live" in m for _, m in r.logs)
+    assert r.w.running["sync"]["face_offset_ms"] == 2150                 # still what the file says
+    assert r.edit(sync={"face_offset_ms": 2160}, director={"idle": {"after_s": 4.0}})
+    assert r.logs[-1] == ("info", "[config] applied live: director.idle.after_s 3.0 -> 4.0")
+
+
 def test_invalid_edit_keeps_the_old_config(tmp_path):
     r = Rig(tmp_path)
     r.edit(sync={"face_offset_ms": "soon"})

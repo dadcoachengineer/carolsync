@@ -301,13 +301,14 @@ class Connections:
             self.log(f"[config] {label} changed on the Connections card; it applies at the next restart")
         return result
 
-    def save_offset(self, ms):
+    def save_offset(self, ms, source="the web UI"):
         """sync.face_offset_ms in config.yaml set to ms, for the Sync card's Save (SyncControl.save).
-        The same edit, checks and write as save(); ConnectionsError, with a message for the user, if not saved."""
+        The same edit, checks and write as save(); ConnectionsError, with a message for the user, if not saved.
+        source: who asked, for the log."""
         text, data = self._disk()
         new = change_only(text, data, "sync", "face_offset_ms", ms)
         try:
-            result = self.editor.save(new, digest(text))
+            result = self.editor.save(new, digest(text), source=source)
         except EditorError as e:
             raise ConnectionsError(str(e), e.status) from None
         if not result["ok"]:

@@ -320,3 +320,24 @@ def test_sync_state_says_whether_it_can_save(setup, monkeypatch):
     assert c.get("/api/sync").json()["can_save"] is False
     no_editor = TestClient(make_app(lambda: {}, sync=sync_client(conn)[1]), base_url="http://127.0.0.1:8020")
     assert no_editor.get("/api/sync").json()["can_save"] is False
+
+
+def test_a_connected_app_is_named_in_the_log(setup, tmp_path):
+    """the FPP plugin's nudge and Save name it, not the web UI (#94)."""
+    import pairing as pm
+    from sync_control import SyncControl
+    conn, path, seen, _ = setup
+    p = pm.Pairing(str(tmp_path / "config.yaml"))
+    key = p.add("FPP fpp-demo")["token"]
+    ctl = SyncControl({"face_offset": 2.0, "delay_ms": 2500}, 2000, 2.0, log=lambda m, **k: seen.append(m))
+    token = "named-app-token-0123456789"
+    c = TestClient(make_app(lambda: {}, sync=ctl, editor=conn.editor, connections=conn, pairing=p, token=token),
+                   base_url="http://127.0.0.1:8020")
+    app = {"Authorization": f"Bearer {key}"}
+    assert c.put("/api/sync", json={"face_offset_ms": 2090}, headers=app).status_code == 200
+    assert c.post("/api/sync/save", json={}, headers=app).status_code == 200
+    assert any(m.startswith("[sync] face_offset_ms 2000 -> 2090 from the connected app FPP fpp-demo") for m in seen)
+    assert any(m.startswith("[config] saved from the connected app FPP fpp-demo: config.yaml") for m in seen)
+    me = {"Authorization": f"Bearer {token}"}
+    assert c.put("/api/sync", json={"face_offset_ms": 2100}, headers=me).status_code == 200
+    assert seen[-1].startswith("[sync] face_offset_ms 2090 -> 2100 from the web UI")

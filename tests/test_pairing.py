@@ -160,6 +160,13 @@ def test_devices_persist_as_hashes_and_can_be_removed(tmp_path):
         again.remove("nope")
 
 
+def test_name_of_says_which_app_a_key_belongs_to(tmp_path):
+    p = make(tmp_path)
+    token = p.add("FPP fpp-demo")["token"]
+    assert p.name_of(token) == "FPP fpp-demo"
+    assert p.name_of(token + "x") is None and p.name_of("") is None and p.name_of(None) is None
+
+
 def test_allow_explains_an_unwritable_folder(tmp_path):
     p = make(tmp_path / "missing")
     r = p.request("FPP", "192.0.2.40")

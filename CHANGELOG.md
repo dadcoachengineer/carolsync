@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The log names the connected app that changed or saved the sync offset, such as
+  `from the connected app FPP fpp-demo`, instead of "the web UI" (#94).
+- Save no longer logs a second `[config] applied live: sync.face_offset_ms ...` line when CarolSync
+  reloads the file it just wrote: that reload changes nothing that runs (#94).
+- Docs: upgrading an install checked out at a tag, what upgrading keeps, opening the page right away
+  to choose the first password, and where a stopped CarolSync shows in Home Assistant (#92).
+
 ## 0.4.2 (2026-12-15): the Sync card saves
 
 ### Added
