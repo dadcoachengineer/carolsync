@@ -147,7 +147,8 @@ To install without the script and wizard, or to see every setting: [docs/manual-
 
 - Mouth shapes come from acoustics, not lyrics. On holiday pop the classifier picks the right
   mouth group about half the time; the visible win comes from timing (opens, closures, holds).
-  Lyric-aligned mouths are on the roadmap.
+  Lyric-aligned mouths were tried and parked: the gain didn't justify the cost
+  ([design note](docs/lyrics-design.md)).
 - Pitch-based voice split can't tell a tenor duet from a single tenor; everyone sings both.
 - One stream, one host, up to a handful of props per instance (tested with three).
 
