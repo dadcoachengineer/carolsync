@@ -11,7 +11,7 @@ Every 60 s the sidecar logs one `[stats]` line:
 | `updates` | ~3000/min while the gate is open | a low count with `skipped` high means the face worker is falling behind: check `write_ms` |
 | `write_ms p50/p95` | under ~15 ms | FPP or network is slow; overlays are written in parallel over keep-alive connections |
 | `gate` | `open` during your interstitial | `closed` the rest of the time, by design |
-| `relocks` | 0 to a few per hour | each is a stall or reconnect upstream; frequent relocks point at the stream or your uplink |
+| `relocks` | 0 to a few per hour | each is a stall or reconnect upstream, logged as `[clock] relock N: audio 2.3 s late (the stream stalled)`; an `[icy]` line just before it means a reconnect. Frequent relocks point at the stream or your uplink |
 
 ## Structured logs
 
