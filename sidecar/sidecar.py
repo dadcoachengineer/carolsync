@@ -200,10 +200,12 @@ class MediaClock:
     Upstream audio arrives in bursts (IcyReader reads ~1 s ICY blocks), so push times bunch up;
     scheduling on push time made the face worker fire once per burst (~3 updates/s live).
     anchor tracks the earliest arrival envelope (now - j*frame), with a slow leak so clock drift
-    between upstream and this host cannot accumulate; a jump > relock_s (stall, reconnect) relocks."""
+    between upstream and this host cannot accumulate; a jump > relock_s (stall, reconnect) relocks,
+    and says so in the log with the size of the jump."""
 
-    def __init__(self, frame_s, leak_s_per_s=0.02, relock_s=1.5):
+    def __init__(self, frame_s, leak_s_per_s=0.02, relock_s=1.5, log=None):
         self.f, self.leak, self.relock = frame_s, leak_s_per_s * frame_s, relock_s
+        self.log = log or (lambda m, **_: None)
         self.anchor = None
         self.relocks = 0
 
@@ -212,6 +214,10 @@ class MediaClock:
         if self.anchor is None or abs(a - self.anchor) > self.relock:
             if self.anchor is not None:
                 self.relocks += 1
+                jump = a - self.anchor
+                why = "the stream stalled" if jump > 0 else "the stream caught up"
+                self.log(f"[clock] relock {self.relocks}: audio {abs(jump):.1f} s "
+                         f"{'late' if jump > 0 else 'early'} ({why}); the faces follow the new timing")
             self.anchor = a
         else:
             self.anchor = min(self.anchor + self.leak, a)
@@ -521,7 +527,7 @@ def main():
         return None
 
     idx, next_report, next_push_check = 0, time.monotonic() + 60, 0.0
-    clock = MediaClock(frame_ms / 1000.0)
+    clock = MediaClock(frame_ms / 1000.0, log=log)
     tel.attach(analyzer=analyzer, faces=faces, clock=clock)
     control = SyncControl(sync, s["face_offset_ms"], need, log=log)
     watcher = ConfigWatcher(cfgmod.config_path(), cfg, log=log,

@@ -67,3 +67,15 @@ def test_media_clock_relocks_after_a_stall():
     assert abs(c.at(0, 100.0) - 100.0) < 1e-9
     assert abs(c.at(50, 101.3) - 101.0) < 2e-3          # late burst: keeps the earliest envelope (+ slow leak)
     assert abs(c.at(100, 105.0) - 105.0) < 1e-9 and c.relocks == 1   # 3 s stall: relock
+
+
+def test_a_relock_is_logged_with_its_size():
+    seen = []
+    c = sidecar.MediaClock(0.02, log=lambda m, **k: seen.append(m))
+    c.at(0, 100.0)
+    c.at(50, 101.3)                                    # within relock_s: no line
+    assert seen == []
+    c.at(100, 105.0)                                   # 3 s late
+    c.at(200, 104.0)                                   # 3 s early
+    assert seen == ["[clock] relock 1: audio 3.0 s late (the stream stalled); the faces follow the new timing",
+                    "[clock] relock 2: audio 3.0 s early (the stream caught up); the faces follow the new timing"]
