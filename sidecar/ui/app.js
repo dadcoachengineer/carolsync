@@ -204,7 +204,9 @@ function renderProps(s) {
 
 // ---- sync slider: PUT /api/sync applies face_offset_ms at once; POST /api/sync/save writes it to config.yaml ----
 
-const sync = { editing: false, state: null };
+// want: the value to send next; latest: the last value asked for, until every change is in;
+// saveAfter: Save pressed, to send once the changes before it are in (#98).
+const sync = { editing: false, state: null, sending: false, want: null, latest: null, saveAfter: false };
 
 function showSync(st) {
   sync.state = st;
@@ -229,40 +231,60 @@ function showSync(st) {
     `(${st.separator_latency_ms} ms): faces will lag. Raise delay_ms in config.yaml.`;
 }
 
-async function setOffset(ms) {
+// Every change counts: taps made while a change is on its way add up, and the newest value is sent
+// as soon as that one is in. One request at a time, in order; Save goes after the changes before it.
+async function pumpSync() {
+  if (sync.sending) return;
+  let req;
+  if (sync.want !== null) {
+    req = { url: "/api/sync", method: "PUT", body: JSON.stringify({ face_offset_ms: sync.want }), what: "applied" };
+    sync.want = null;
+  } else if (sync.saveAfter) {
+    sync.saveAfter = false;
+    req = { url: "/api/sync/save", method: "POST", body: "{}", what: "saved" };
+  } else {
+    sync.latest = null;
+    sync.editing = false;
+    return;
+  }
+  sync.sending = true;
   $("sync-err").textContent = "";
+  $("sync-save").disabled = true;
+  const giveUp = (msg) => {
+    sync.want = null; sync.latest = null; sync.saveAfter = false; sync.editing = false;
+    $("sync-err").textContent = msg;
+  };
   try {
-    const r = await fetch("/api/sync", {
-      method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ face_offset_ms: ms }),
-    });
+    const r = await fetch(req.url, { method: req.method, headers: { "Content-Type": "application/json" }, body: req.body });
     if (r.status === 401) { window.location.assign("/login"); return; }
     const body = await r.json();
-    if (!r.ok) { $("sync-err").textContent = body.error || `failed (${r.status})`; return; }
-    sync.editing = false;
-    showSync(body);
+    if (!r.ok) giveUp(body.error || `not ${req.what} (${r.status})`);
+    else if (sync.want === null && !sync.saveAfter) { sync.editing = false; showSync(body); }
   } catch (e) {
-    $("sync-err").textContent = "No connection to the sidecar; not applied.";
+    giveUp(`No connection to the sidecar; not ${req.what}.`);
   } finally {
-    sync.editing = false;
+    sync.sending = false;
+    $("sync-save").disabled = false;
+    pumpSync();
   }
 }
 
-async function saveOffset() {
-  $("sync-err").textContent = "";
-  $("sync-save").disabled = true;
-  try {
-    const r = await fetch("/api/sync/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    if (r.status === 401) { window.location.assign("/login"); return; }
-    const body = await r.json();
-    if (!r.ok) { $("sync-err").textContent = body.error || `not saved (${r.status})`; return; }
-    showSync(body);
-  } catch (e) {
-    $("sync-err").textContent = "No connection to the sidecar; not saved.";
-  } finally {
-    $("sync-save").disabled = false;
-  }
+function setOffset(ms) {
+  sync.want = sync.latest = ms;
+  sync.editing = true;
+  $("sync-ms").textContent = ms;
+  $("sync-range").value = ms;
+  if (document.activeElement !== $("sync-input")) $("sync-input").value = ms;
+  pumpSync();
 }
+
+function saveOffset() {
+  sync.saveAfter = true;
+  pumpSync();
+}
+
+// What a nudge adds to: the value last asked for, if it isn't in yet.
+const offsetNow = () => (sync.latest !== null ? sync.latest : sync.state ? sync.state.face_offset_ms : null);
 
 function clampOffset(v) {
   const max = sync.state ? sync.state.max_ms : 10000;
@@ -273,14 +295,20 @@ function wireSync() {
   const range = $("sync-range");
   range.addEventListener("input", () => { sync.editing = true; $("sync-ms").textContent = range.value; });
   range.addEventListener("change", () => setOffset(Number(range.value)));        // on release
+  // Dragged back to where it started: no change event, so stop holding the display here.
+  ["pointerup", "blur"].forEach((ev) => range.addEventListener(ev, () => setTimeout(() => {
+    if (sync.want === null && !sync.sending) sync.editing = false;
+  }, 0)));
   $("sync-input").addEventListener("change", (e) => {
     const v = Number(e.target.value);
     if (e.target.value === "" || !Number.isFinite(v)) { $("sync-err").textContent = "Enter a number of milliseconds."; return; }
+    e.target.value = clampOffset(v);
     setOffset(clampOffset(v));
   });
   document.querySelectorAll(".nudge button").forEach((b) => b.addEventListener("click", () => {
-    if (!sync.state) return;
-    setOffset(clampOffset(sync.state.face_offset_ms + Number(b.dataset.step)));
+    const now = offsetNow();
+    if (now === null) return;
+    setOffset(clampOffset(now + Number(b.dataset.step)));
   }));
   $("sync-reset").addEventListener("click", () => sync.state && setOffset(sync.state.config_face_offset_ms));
   $("sync-save").addEventListener("click", saveOffset);

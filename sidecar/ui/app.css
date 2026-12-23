@@ -50,10 +50,11 @@ meter { width: 6rem; vertical-align: middle; }
 
 .big { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
 input[type=range] { width: 100%; accent-color: var(--accent); margin: .4rem 0 .6rem; }
-.nudge { display: grid; grid-template-columns: auto auto minmax(4.5rem, 1fr) auto auto; gap: .4rem; margin-bottom: .5rem; }
+.nudge { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(4rem, 1.6fr) repeat(2, minmax(0, 1fr));
+  gap: .4rem; margin-bottom: .5rem; max-width: 26rem; }                /* fits a 320 px phone */
 .nudge button, .nudge input { font: inherit; padding: .35rem .6rem; border-radius: 6px; border: 1px solid var(--line);
   background: var(--bg); color: var(--text); }
-.nudge button { cursor: pointer; }
+.nudge button { cursor: pointer; min-width: 0; padding-left: .25rem; padding-right: .25rem; }
 .nudge button:hover { border-color: var(--accent); }
 .nudge input { min-width: 0; width: 100%; text-align: right; font-variant-numeric: tabular-nums; }
 .warn { color: var(--warn); }
