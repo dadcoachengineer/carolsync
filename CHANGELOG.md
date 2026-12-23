@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- After an upgrade, a browser could keep last version's `app.js` or `app.css` with the new page
+  until a hard refresh. The page's files now tell the browser to check for a newer copy each time
+  (a quick "not changed" answer when nothing has), on the running page and the setup page (#100).
+
 ### Changed
 
 - Sync card: every tap on the nudge buttons counts. Taps made before CarolSync answered the one

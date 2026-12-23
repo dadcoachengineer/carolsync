@@ -224,6 +224,16 @@ def test_security_headers_everywhere():
         assert r.headers["referrer-policy"] == "same-origin"
 
 
+def test_ui_files_are_checked_for_a_newer_copy():
+    # after an upgrade the browser must not run last version's script with this version's page (#100)
+    for path in ("/ui/app.js", "/ui/app.css"):
+        r = UI.get(path)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache" and r.headers["etag"]
+        assert UI.get(path, headers={"If-None-Match": r.headers["etag"]}).status_code == 304
+    assert UI.get("/").headers["cache-control"] == "no-cache"
+    assert "cache-control" not in UI.get("/status").headers
+
+
 def test_login_page_needs_no_inline_style():
     import auth
     assert "<style" not in auth.LOGIN_PAGE and 'href="/ui/app.css"' in auth.LOGIN_PAGE
