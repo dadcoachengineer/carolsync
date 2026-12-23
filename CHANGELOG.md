@@ -4,6 +4,11 @@
 
 ### Changed
 
+- Sync card: every tap on the nudge buttons counts. Taps made before CarolSync answered the one
+  before used to be lost; now they add up, and Save pressed meanwhile saves the final value (#98).
+  The nudge row fits a 320 px phone, a slider dragged back to where it started no longer freezes
+  the value shown, and a typed value over the limit shows as the limit. The FPP plugin's Sync
+  section does the same.
 - The log names the connected app that changed or saved the sync offset, such as
   `from the connected app FPP fpp-demo`, instead of "the web UI" (#94).
 - Save no longer logs a second `[config] applied live: sync.face_offset_ms ...` line when CarolSync
