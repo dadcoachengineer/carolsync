@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.3 (2026-12-23): every tap counts
 
 ### Fixed
 
@@ -23,6 +23,8 @@
   (the stream stalled)`. Before, only the counter went up (#96).
 - Docs: upgrading an install checked out at a tag, what upgrading keeps, opening the page right away
   to choose the first password, and where a stopped CarolSync shows in Home Assistant (#92).
+- Docs: a phone at the audience position signs in with the web password; it no longer needs
+  `CAROLSYNC_TOKEN` (#101).
 
 ## 0.4.2 (2026-12-15): the Sync card saves
 
