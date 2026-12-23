@@ -15,8 +15,9 @@ Measure where your audience is (the street, or a car tuned to your FM station), 
 2. Watch the mouths close on those consonants. Closures are the easiest thing to judge.
 3. Change `face_offset_ms` by 200 ms. Either:
    - in the web UI's Sync card (the +100 and -100 buttons, or type a value): applies at once.
-     From a phone at the audience position this needs `server.host` on your LAN and
-     `CAROLSYNC_TOKEN` set (README, Security notes); or
+     From a phone at the audience position, open the page by the CarolSync host's LAN address and
+     sign in with the web password. An install made with the setup wizard already listens on your
+     LAN (see [Opening it](web-ui.md#opening-it)); or
    - in `config.yaml`: save, and the sidecar picks it up within about 2 s
      (`[config] applied live: sync.face_offset_ms ...` in the log). No restart either way.
 

@@ -44,11 +44,12 @@ arranges, and `ICECAST_SOURCE_PASSWORD` in `.env`. It says so if either is missi
 - **On the sidecar host:** `http://127.0.0.1:8020/`.
 - **From your laptop, nothing exposed:** `ssh -L 8020:127.0.0.1:8020 you@sidecar-host`, then open
   `http://127.0.0.1:8020/` locally.
-- **From any machine on your LAN, a phone at the audience position included:** set `server.host`
-  to the host's LAN address (or `0.0.0.0`) and `CAROLSYNC_TOKEN` (16+ characters,
-  `openssl rand -hex 24`) in `.env`, then `docker compose up -d`. The page asks for the token once
-  and keeps that browser signed in for 30 days. Without a token the sidecar refuses to listen
-  beyond localhost. Plain HTTP is fine on your own LAN; put a TLS reverse proxy in front for
+- **From any machine on your LAN, a phone at the audience position included:** open
+  `http://<host's LAN address>:8020/` and sign in with the web password; the browser stays signed in
+  for 30 days. The setup wizard sets this up (`server.host: 0.0.0.0` and an access code in
+  `config/token`). A `config.yaml` written by hand needs `server.host` set to the host's LAN address
+  or `0.0.0.0`, and an access code: CarolSync refuses to listen beyond localhost without one (see
+  [Sign-in](#sign-in)). Plain HTTP is fine on your own LAN; put a TLS reverse proxy in front for
   anything wider.
 
 Up to 8 browsers can have the page open at once.
