@@ -62,7 +62,7 @@ sound reaches your speakers, so the mouths land on the words. The technical desi
 
 ## Set it up
 
-> Status: 0.4.2. Runs nightly on one three-tree display. What changed: [changelog](CHANGELOG.md).
+> Status: 0.4.3. Runs nightly on one three-tree display. What changed: [changelog](CHANGELOG.md).
 > Upgrading: [docs/upgrading.md](docs/upgrading.md).
 
 ### The quick way

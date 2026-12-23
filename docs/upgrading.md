@@ -3,13 +3,28 @@
 Each section below lists the steps for one release. Two things apply to every upgrade:
 
 - **Installed at a tag?** If you checked out a release tag (`git checkout v0.4.1`), `git pull` stops
-  with "You are not currently on a branch". Use `git fetch --tags && git checkout v0.4.2` (the
+  with "You are not currently on a branch". Use `git fetch --tags && git checkout v0.4.3` (the
   release you want) in place of `git pull`, then build and start as usual. Or
   `git checkout main` once, and `git pull` works from then on.
 - **Upgrading keeps your connections.** The config folder carries the access code, the web password
   and the keys of connected apps, so the FPP plugin and Home Assistant keep working. Setting
   CarolSync up again (a fresh clone with a new config folder) starts with no keys: connect the FPP
   plugin again ([Connected apps](web-ui.md#connected-apps)).
+
+## 0.4.2 to 0.4.3
+
+No config changes are needed. Fixes and logging only: see the [changelog](../CHANGELOG.md).
+
+```bash
+git pull
+docker compose build sidecar
+docker compose up -d
+```
+
+The page's files now tell browsers to check for a newer copy, so this is the last upgrade where a
+browser might need one hard refresh (Ctrl+Shift+R, or Cmd+Shift+R on a Mac) to pick up the new
+page. The FPP plugin's 0.2.0 update (Plugin Manager) is independent: either version works with
+CarolSync 0.4.2 or 0.4.3.
 
 ## 0.4.1 to 0.4.2
 
