@@ -162,6 +162,16 @@ def _esc(v):
     return str(v).replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
 
 
+def _add_headers(request, resp):
+    for k, v in SECURITY_HEADERS.items():
+        resp.headers.setdefault(k, v)
+    # The page's script and styles: a browser checks for a newer copy each time (a cheap 304), so after
+    # an upgrade it never runs last version's app.js with this version's page (#100).
+    if request.url.path.startswith("/ui/"):
+        resp.headers.setdefault("Cache-Control", "no-cache")
+    return resp
+
+
 def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, faces_interval_s=0.1, sync=None,
              editor=None, tail=None, layout=None, pairing=None, connections=None, restart=None,
              passwords=None, token_from_env=False, log=None):
@@ -189,10 +199,7 @@ def make_app(snapshot, stale_s=5.0, token=None, interval_s=1.0, faces=None, face
 
     @app.middleware("http")
     async def _headers(request, call_next):           # added last, so it wraps the guard's refusals too
-        resp = await call_next(request)
-        for k, v in SECURITY_HEADERS.items():
-            resp.headers.setdefault(k, v)
-        return resp
+        return _add_headers(request, await call_next(request))
 
     app.mount("/ui", StaticFiles(directory=UI_DIR), name="ui")
 
@@ -502,10 +509,7 @@ def make_setup_app(wizard, code, passwords=None, log=None):
 
     @app.middleware("http")
     async def _headers(request, call_next):
-        resp = await call_next(request)
-        for k, v in SECURITY_HEADERS.items():
-            resp.headers.setdefault(k, v)
-        return resp
+        return _add_headers(request, await call_next(request))
 
     app.mount("/ui", StaticFiles(directory=UI_DIR), name="ui")
 

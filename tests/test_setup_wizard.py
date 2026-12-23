@@ -439,6 +439,12 @@ def client(tmp_path):
 PW = "correct horse battery"
 
 
+def test_setup_app_ui_files_are_checked_for_a_newer_copy(tmp_path):
+    c, _ = client(tmp_path)
+    r = c.get("/ui/app.css")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+
+
 def test_setup_app_first_visitor_chooses_the_password(tmp_path):
     c, _ = client(tmp_path)
     assert c.get("/healthz").status_code == 503
