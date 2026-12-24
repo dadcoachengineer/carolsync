@@ -7,6 +7,7 @@
 [![Release](https://img.shields.io/github/v/release/dadcoachengineer/carolsync?label=release)](https://github.com/dadcoachengineer/carolsync/releases/latest)
 [![Tests](https://img.shields.io/github/actions/workflow/status/dadcoachengineer/carolsync/ci.yml?branch=main&label=tests)](https://github.com/dadcoachengineer/carolsync/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/dadcoachengineer/carolsync)](LICENSE)
+[![FPP Plugin Manager: listed](https://img.shields.io/badge/FPP_Plugin_Manager-listed-1a7f37)](https://github.com/dadcoachengineer/fpp-plugin-carolsync#install)
 
 Works with [FPP](https://github.com/FalconChristmas/fpp) and [xLights](https://xlights.org)
 
